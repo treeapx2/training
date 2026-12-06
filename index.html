@@ -330,8 +330,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 // see build.js) so a stale cached build is identifiable on the device
 // instead of silently running fixed-but-not-yet-deployed code.
 const BUILD_INFO = {
-  sha: "2627ef6",
-  builtAt: "2026-12-06T18:10:24.313Z"
+  sha: "89f72d7",
+  builtAt: "2026-12-06T18:17:22.180Z"
 };
 function formatBuildStamp() {
   const d = new Date(BUILD_INFO.builtAt);
@@ -1404,6 +1404,31 @@ function buildCoachSummary(type, setsRef, sessionNote, cardio, notesRef, skipsRe
 }
 
 // ── Progress helpers ──────────────────────────────────────────────────────────
+// "1 sessions" and "1 movements" were on screen in four places. Not worth a
+// library; worth not shipping.
+function plural(n, word, pluralWord) {
+  return `${n} ${n === 1 ? word : pluralWord || word + "s"}`;
+}
+
+// Whole days between a recorded session date and today, for the staleness
+// hints on the Session tab. Both ends are floored to local midnight so a
+// session logged this morning reads "today" rather than "0d" and one logged
+// last night reads "1d ago" rather than rounding by hours.
+function daysSince(dateStr, now) {
+  const then = parseSessionDate(dateStr);
+  if (!then || isNaN(then.getTime())) return null;
+  const a = new Date(then.getFullYear(), then.getMonth(), then.getDate());
+  const today = now || new Date();
+  const b = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const d = Math.round((b - a) / 86400000);
+  return d >= 0 ? d : null;
+}
+function agoLabel(days) {
+  if (days == null) return "";
+  if (days === 0) return "today";
+  if (days === 1) return "yesterday";
+  return `${days}d ago`;
+}
 function parseSessionDate(dateStr) {
   return new Date(dateStr);
 }
@@ -4518,6 +4543,7 @@ function SessionScreen({
   // rewritten their `mov._*` fields — today only the light-day action. Not a
   // general refresh: everything else flows through the pickers themselves.
   const [pickerNonce, setPickerNonce] = useState(0);
+  const [restOpen, setRestOpen] = useState(false);
   useEffect(() => {
     const go = loadGroupOrders();
     const dr = loadDraft();
@@ -5001,7 +5027,7 @@ function SessionScreen({
           fontSize: 12,
           color: "#999"
         }
-      }, draft.movements.length, " movements · ", loggedCount, " sets logged")), /*#__PURE__*/React.createElement("div", {
+      }, plural(draft.movements.length, "movement"), " ·", " ", plural(loggedCount, "set"), " logged")), /*#__PURE__*/React.createElement("div", {
         style: {
           display: "flex",
           gap: 8
@@ -5141,24 +5167,43 @@ function SessionScreen({
         gap: 8,
         marginBottom: 16
       }
-    }, ["legs", "push", "pull"].map(t =>
-    /*#__PURE__*/
-    /*#__PURE__*/
-    React.createElement("button", {
-      key: t,
-      onClick: () => startSession(t),
-      style: {
-        flex: 1,
-        padding: "12px 0",
-        border: "0.5px solid #ddd",
-        borderRadius: 10,
-        background: "#fff",
-        fontSize: 13,
-        fontWeight: 600,
-        color: BLOCK.sessions[t].color,
-        cursor: "pointer"
-      }
-    }, BLOCK.sessions[t].label))), /*#__PURE__*/React.createElement("div", {
+    }, ["legs", "push", "pull"].map(t => {
+      // How long since this type last ran, on the button that starts
+      // it. The decision the owner makes here is "which one today?",
+      // and the dates were a scroll away under "Last session per type".
+      // It matters most for Legs, which is a once-a-week slot driven by
+      // the hockey schedule.
+      const days = lastByType[t] ? daysSince(lastByType[t].date) : null;
+      // The hint sits BELOW the button, not inside it: the button's
+      // text is its accessible name, and "Legs 3d ago" is a worse name
+      // than "Legs" for the thing that starts a legs session.
+      return /*#__PURE__*/ /*#__PURE__*/React.createElement("div", {
+        key: t,
+        style: {
+          flex: 1
+        }
+      }, /*#__PURE__*/React.createElement("button", {
+        onClick: () => startSession(t),
+        style: {
+          width: "100%",
+          padding: "12px 0",
+          border: "0.5px solid #ddd",
+          borderRadius: 10,
+          background: "#fff",
+          fontSize: 13,
+          fontWeight: 600,
+          color: BLOCK.sessions[t].color,
+          cursor: "pointer"
+        }
+      }, BLOCK.sessions[t].label), /*#__PURE__*/React.createElement("div", {
+        style: {
+          fontSize: 10,
+          color: "#aaa",
+          textAlign: "center",
+          marginTop: 4
+        }
+      }, days == null ? "never run" : agoLabel(days)));
+    })), /*#__PURE__*/React.createElement("div", {
       style: S.label
     }, "Last session per type"), ["legs", "push", "pull"].map(t => {
       const entry = lastByType[t];
@@ -5210,7 +5255,7 @@ function SessionScreen({
           fontSize: 12,
           color: "#999"
         }
-      }, entry.movements.length, " movements · ", entry.movements.reduce((a, m) => a + m.sets.length, 0), " sets"));
+      }, plural(entry.movements.length, "movement"), " ·", " ", plural(entry.movements.reduce((a, m) => a + m.sets.length, 0), "set")));
     }), /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: 11,
@@ -5231,6 +5276,7 @@ function SessionScreen({
   // resumed light day comes back marked without a second field to keep in
   // step with it.
   const lightDay = sessionMovements.some(m => m._deload);
+  const plannedSetTotal = sessionMovements.reduce((a, m) => a + (m._skipped ? 0 : setCountFor(m)), 0);
   // Live timer readout. timerNow is only a re-render trigger; the elapsed
   // time is always recomputed from the wall clock (see the Session timer
   // helpers) so a backgrounded PWA doesn't under-count.
@@ -5299,13 +5345,27 @@ function SessionScreen({
       gap: 10,
       marginBottom: 14
     }
-  }, /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: () => setRestOpen(v => !v),
     style: {
       fontSize: 11,
       color: "#888",
-      flex: 1
+      flex: 1,
+      textAlign: "left",
+      background: "none",
+      border: "none",
+      padding: 0,
+      cursor: "pointer",
+      lineHeight: 1.45
     }
-  }, "rest ", session.rest)), /*#__PURE__*/React.createElement("div", {
+  }, "rest", " ", restOpen ? session.rest : String(session.rest).split(" · ")[0], !restOpen && String(session.rest).includes(" · ") &&
+  /*#__PURE__*/
+  /*#__PURE__*/
+  React.createElement("span", {
+    style: {
+      color: "#bbb"
+    }
+  }, " · more"))), /*#__PURE__*/React.createElement("div", {
     style: {
       position: "sticky",
       top: 0,
@@ -5455,7 +5515,7 @@ function SessionScreen({
       gap: 8,
       marginBottom: 14
     }
-  }, [["movements", doneMov], ["total sets", totalSets]].map(([l, v]) =>
+  }, [["movements", `${doneMov}/${sessionMovements.length}`], ["total sets", `${totalSets}/${plannedSetTotal}`]].map(([l, v]) =>
   /*#__PURE__*/
   /*#__PURE__*/
   React.createElement("div", {
@@ -5991,7 +6051,7 @@ function BlockScreen({
         color: "#111"
       }
     }, s.label), /*#__PURE__*/React.createElement(Badge, {
-      label: `${s.movements.length} movements`,
+      label: plural(s.movements.length, "movement"),
       color: s.color,
       bg: s.bg
     })), s.movements.map((m, i) => {
@@ -6273,7 +6333,7 @@ function WeekCard({
       fontSize: 11,
       color: "#999"
     }
-  }, week.sessions.length, " sessions · ", totalSets, " sets"), /*#__PURE__*/React.createElement("span", {
+  }, plural(week.sessions.length, "session"), " ·", " ", plural(totalSets, "set")), /*#__PURE__*/React.createElement("span", {
     style: {
       fontSize: 11,
       color: "#bbb",
@@ -6384,7 +6444,7 @@ function WeekCard({
         fontSize: 11,
         color: "#999"
       }
-    }, totalSessionSets, " sets"), /*#__PURE__*/React.createElement("span", {
+    }, plural(totalSessionSets, "set")), /*#__PURE__*/React.createElement("span", {
       style: {
         fontSize: 11,
         color: "#bbb",
@@ -7040,7 +7100,7 @@ function HistoryScreen({
         color: "#999",
         marginTop: 2
       }
-    }, entry.movements.length, " movements · ", totalSets, " sets", formatSessionDuration(entry) ? " · ⏱ " + formatSessionDuration(entry) : "")), /*#__PURE__*/React.createElement("div", {
+    }, plural(entry.movements.length, "movement"), " ·", " ", plural(totalSets, "set"), formatSessionDuration(entry) ? " · ⏱ " + formatSessionDuration(entry) : "")), /*#__PURE__*/React.createElement("div", {
       style: {
         display: "flex",
         alignItems: "center",

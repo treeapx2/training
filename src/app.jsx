@@ -1004,6 +1004,32 @@ function buildCoachSummary(type, setsRef, sessionNote, cardio, notesRef, skipsRe
 }
 
 // ── Progress helpers ──────────────────────────────────────────────────────────
+// "1 sessions" and "1 movements" were on screen in four places. Not worth a
+// library; worth not shipping.
+function plural(n, word, pluralWord) {
+  return `${n} ${n === 1 ? word : pluralWord || word + "s"}`;
+}
+
+// Whole days between a recorded session date and today, for the staleness
+// hints on the Session tab. Both ends are floored to local midnight so a
+// session logged this morning reads "today" rather than "0d" and one logged
+// last night reads "1d ago" rather than rounding by hours.
+function daysSince(dateStr, now) {
+  const then = parseSessionDate(dateStr);
+  if (!then || isNaN(then.getTime())) return null;
+  const a = new Date(then.getFullYear(), then.getMonth(), then.getDate());
+  const today = now || new Date();
+  const b = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const d = Math.round((b - a) / 86400000);
+  return d >= 0 ? d : null;
+}
+function agoLabel(days) {
+  if (days == null) return "";
+  if (days === 0) return "today";
+  if (days === 1) return "yesterday";
+  return `${days}d ago`;
+}
+
 function parseSessionDate(dateStr) {
   return new Date(dateStr);
 }
@@ -4359,6 +4385,7 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
   // rewritten their `mov._*` fields — today only the light-day action. Not a
   // general refresh: everything else flows through the pickers themselves.
   const [pickerNonce, setPickerNonce] = useState(0);
+  const [restOpen, setRestOpen] = useState(false);
   useEffect(() => {
     const go = loadGroupOrders();
     const dr = loadDraft();
@@ -4873,7 +4900,8 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
                 color: "#999",
               }}
             >
-              {draft.movements.length} movements · {loggedCount} sets logged
+              {plural(draft.movements.length, "movement")} ·{" "}
+              {plural(loggedCount, "set")} logged
             </div>
           </div>
           <div
@@ -5055,25 +5083,52 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
             marginBottom: 16,
           }}
         >
-          {["legs", "push", "pull"].map((t) => (
-            /*#__PURE__*/ <button
-              key={t}
-              onClick={() => startSession(t)}
-              style={{
-                flex: 1,
-                padding: "12px 0",
-                border: "0.5px solid #ddd",
-                borderRadius: 10,
-                background: "#fff",
-                fontSize: 13,
-                fontWeight: 600,
-                color: BLOCK.sessions[t].color,
-                cursor: "pointer",
-              }}
-            >
-              {BLOCK.sessions[t].label}
-            </button>
-          ))}
+          {["legs", "push", "pull"].map((t) => {
+            // How long since this type last ran, on the button that starts
+            // it. The decision the owner makes here is "which one today?",
+            // and the dates were a scroll away under "Last session per type".
+            // It matters most for Legs, which is a once-a-week slot driven by
+            // the hockey schedule.
+            const days = lastByType[t] ? daysSince(lastByType[t].date) : null;
+            // The hint sits BELOW the button, not inside it: the button's
+            // text is its accessible name, and "Legs 3d ago" is a worse name
+            // than "Legs" for the thing that starts a legs session.
+            return (
+              /*#__PURE__*/ <div
+                key={t}
+                style={{
+                  flex: 1,
+                }}
+              >
+                <button
+                  onClick={() => startSession(t)}
+                  style={{
+                    width: "100%",
+                    padding: "12px 0",
+                    border: "0.5px solid #ddd",
+                    borderRadius: 10,
+                    background: "#fff",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    color: BLOCK.sessions[t].color,
+                    cursor: "pointer",
+                  }}
+                >
+                  {BLOCK.sessions[t].label}
+                </button>
+                <div
+                  style={{
+                    fontSize: 10,
+                    color: "#aaa",
+                    textAlign: "center",
+                    marginTop: 4,
+                  }}
+                >
+                  {days == null ? "never run" : agoLabel(days)}
+                </div>
+              </div>
+            );
+          })}
         </div>
         <div style={S.label}>Last session per type</div>
         {["legs", "push", "pull"].map((t) => {
@@ -5134,7 +5189,11 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
                   color: "#999",
                 }}
               >
-                {entry.movements.length} movements · {entry.movements.reduce((a, m) => a + m.sets.length, 0)} sets
+                {plural(entry.movements.length, "movement")} ·{" "}
+                {plural(
+                  entry.movements.reduce((a, m) => a + m.sets.length, 0),
+                  "set",
+                )}
               </div>
             </div>
           );
@@ -5169,6 +5228,10 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
   // resumed light day comes back marked without a second field to keep in
   // step with it.
   const lightDay = sessionMovements.some((m) => m._deload);
+  const plannedSetTotal = sessionMovements.reduce(
+    (a, m) => a + (m._skipped ? 0 : setCountFor(m)),
+    0,
+  );
   // Live timer readout. timerNow is only a re-render trigger; the elapsed
   // time is always recomputed from the wall clock (see the Session timer
   // helpers) so a backgrounded PWA doesn't under-count.
@@ -5237,15 +5300,32 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
           marginBottom: 14,
         }}
       >
-        <div
+        {/* The rest protocol is five "·"-separated clauses and wrapped to
+            four lines at the top of every session, pushing the clock and the
+            first movement down the page on a phone. It is reference the
+            owner already knows, so it collapses to its first clause behind
+            the same tap-to-expand the coach prose uses. Authored content is
+            untouched — only how much of it is on screen by default. */}
+        <button
+          onClick={() => setRestOpen((v) => !v)}
           style={{
             fontSize: 11,
             color: "#888",
             flex: 1,
+            textAlign: "left",
+            background: "none",
+            border: "none",
+            padding: 0,
+            cursor: "pointer",
+            lineHeight: 1.45,
           }}
         >
-          rest {session.rest}
-        </div>
+          rest{" "}
+          {restOpen ? session.rest : String(session.rest).split(" · ")[0]}
+          {!restOpen && String(session.rest).includes(" · ") && (
+            /*#__PURE__*/ <span style={{ color: "#bbb" }}> · more</span>
+          )}
+        </button>
       </div>
       {/* The clock follows you down the page.
           A session is logged set by set with the phone in one hand, so the
@@ -5429,9 +5509,14 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
           marginBottom: 14,
         }}
       >
+        {/* Shown as progress against the session's own plan. These read
+            "0" and "0" for the whole first movement otherwise, which is two
+            tiles of screen saying nothing; the denominators come from the
+            authored set counts, so they are available before a single chip
+            is tapped. */}
         {[
-          ["movements", doneMov],
-          ["total sets", totalSets],
+          ["movements", `${doneMov}/${sessionMovements.length}`],
+          ["total sets", `${totalSets}/${plannedSetTotal}`],
         ].map(([l, v]) => (
           /*#__PURE__*/ <div
             key={l}
@@ -6075,7 +6160,7 @@ function BlockScreen({ history }) {
                 {s.label}
               </span>
               <Badge
-                label={`${s.movements.length} movements`}
+                label={plural(s.movements.length, "movement")}
                 color={s.color}
                 bg={s.bg}
               />
@@ -6403,7 +6488,8 @@ function WeekCard({ week, history, defaultOpen }) {
                 color: "#999",
               }}
             >
-              {week.sessions.length} sessions · {totalSets} sets
+              {plural(week.sessions.length, "session")} ·{" "}
+              {plural(totalSets, "set")}
             </span>
             <span
               style={{
@@ -6544,7 +6630,7 @@ function WeekCard({ week, history, defaultOpen }) {
                           color: "#999",
                         }}
                       >
-                        {totalSessionSets} sets
+                        {plural(totalSessionSets, "set")}
                       </span>
                       <span
                         style={{
@@ -7369,7 +7455,8 @@ function HistoryScreen({ history, setHistory }) {
                     marginTop: 2,
                   }}
                 >
-                  {entry.movements.length} movements · {totalSets} sets
+                  {plural(entry.movements.length, "movement")} ·{" "}
+                  {plural(totalSets, "set")}
                   {formatSessionDuration(entry)
                     ? " · ⏱ " + formatSessionDuration(entry)
                     : ""}

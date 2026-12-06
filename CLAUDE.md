@@ -89,14 +89,17 @@ directions.
 | `scripts/test-chart-windowing.js` | jsdom behavioral check for chart windowing (see **Chart windowing**). Validation bar check #21; also `npm run test:chart-windowing`. |
 | `scripts/test-cardio-skip.js` | jsdom behavioral check for cardio skip, machine substitution and skipped-record sanitising (see **Cardio finisher fields** → "Cardio skip"). Validation bar check #22; also `npm run test:cardio-skip`. |
 | `scripts/test-cardio-reminder.js` | jsdom behavioral check for the 45-minute cardio reminder (see **Session timer** → "Cardio reminder"). Validation bar check #23; also `npm run test:cardio-reminder`. |
+| `scripts/test-light-day.js` | jsdom behavioral check for the one-tap light day (see **Target picker** → "Light day"). Validation bar check #24; also `npm run test:light-day`. |
+| `scripts/test-movement-swap.js` | jsdom behavioral check for one-tap movement substitution (see **Skip** → "Swap before skip"). Validation bar check #25; also `npm run test:movement-swap`. |
+| `scripts/test-session-chrome.js` | jsdom behavioral check for the Session-tab chrome (see **Session screen chrome**). Validation bar check #26; also `npm run test:session-chrome`. |
 | `scripts/decompile.js` | **Historical/documentation only.** The one-time script that reconstructed `src/app.jsx` from the previously shipped, hand-patched `index.html`. Not runnable against current devDependencies — it needs the Babel 7.x line plus `babel-plugin-transform-react-createelement-to-jsx` (unmaintained, relies on legacy `t.jSXIdentifier`-style `@babel/types` builders that Babel 8 removed), both of which were removed once the decompile was done and committed. See the comment in the file for how to temporarily reinstall them if this is ever needed again. |
 | `scripts/normalize-for-diff.js` | Parses a compiled app script and re-emits it through `@babel/generator` with fixed formatting, so two semantically-identical scripts (differing only in quote style, escaping, etc.) diff to nothing. Used to prove the JSX reconstruction and the Babel 7→8 upgrade changed no behavior; reusable for future refactors that touch `src/app.jsx`. |
 | `index.html` | **Build output.** Don't hand-edit — regenerate via `npm run build`. Still the file that gets committed and deployed (see Deploy, below); there is no separate `dist/`. |
 
-## Validation bar — every change must pass all twenty-three
+## Validation bar — every change must pass all twenty-six
 
 Two tiers, both scripted as `npm test` (`scripts/test.js`) — **one command
-runs everything**, checks 1-23:
+runs everything**, checks 1-26:
 
 **Artifact tier (1-5):** is `index.html` a well-formed, non-stale build of
 `src/app.jsx`.
@@ -143,7 +146,7 @@ fresh clone). Together they mean source and artifact can't diverge in a
 commit made through normal `git commit`, and check #5 catches it in `npm
 test` regardless.
 
-**Behavior tier (6-23):** does the app actually do the right thing at
+**Behavior tier (6-26):** does the app actually do the right thing at
 runtime, not just have valid syntax. Each check is a standalone jsdom
 script (also runnable alone, e.g. `npm run test:sync-last`,
 `npm run test:target-picker`) that `scripts/test.js` invokes as a
@@ -238,6 +241,25 @@ subprocess:
   non-blocking, dismissing quietly and returning exactly once well later
   before going silent, persisting the dismissal to the draft, and surviving
   backgrounding, see **Session timer** → "Cardio reminder".
+- **#24** `scripts/test-light-day.js` — the one-tap light day: the offer
+  withdrawn once a set is logged, one tap stepping each movement down by its
+  OWN rack step or machine increment, a skipped movement left alone, undo
+  restoring the unchosen chip rows, `deload` kept distinct from `substituted`
+  on the record, and — the point of the feature — a deload session moving
+  neither the baseline nor the suggestion, with a **negative control**: the
+  same fixture sessions without the flag must move the baseline, or the
+  assertion proves nothing. See **Target picker** → "Light day".
+- **#25** `scripts/test-movement-swap.js` — one-tap substitution: alternates
+  same-group, usable, excluding today's movements, ordered most-recently-
+  logged first (an invariant, not a frozen list), reaching a movement inside
+  a pre-seeded pair without breaking the pairing, recording `swappedFor` and
+  surfacing it in the handoff, and withheld once sets are logged. See
+  **Skip** → "Swap before skip".
+- **#26** `scripts/test-session-chrome.js` — the rest line collapsing to one
+  clause and expanding to the authored string in full, the stat tiles reading
+  as progress against the authored set counts, a staleness hint beside (not
+  inside) each start button, and no "1 sessions" anywhere. See **Session
+  screen chrome**.
 
 Negative-tested the same way as the artifact tier: deliberately
 reintroducing the old Leg Press `workSets` bug (a stale ancestor of what's
@@ -431,7 +453,8 @@ rung there.
   durationMin, liftingMin, cardioMin,   // session timer; absent on records logged before Sep 8 2026
   movements: [ { name, sets: [ { set, weight, reps, rpe, note } ], note, order,
                  targetWeight, chipChoice: "down"|"hold"|"up", suggested: "down"|"hold"|"up",
-                 supersetId, skipped, skipReason, substituted } ] }
+                 supersetId, skipped, skipReason, substituted, deload,
+                 swappedFor } ] }
 ```
 
 `date` is a **display-formatted string**, not ISO. Parsing uses `new Date(str)`.
@@ -442,7 +465,10 @@ picker's persisted choice (see **Target picker**); `supersetId` is set on
 both movements of a linked pair, undefined otherwise (see **Supersets**);
 `skipped`/`skipReason` mark a deliberate skip (see **Skip**) — a movement
 with `skipped: true` can otherwise have zero `sets` and still belongs in
-the record, unlike a genuinely untouched movement; `substituted: true`
+the record, unlike a genuinely untouched movement; `deload: true` marks a movement
+in a deliberate light day (see **Target picker** → "Light day") and
+`swappedFor` names the movement this one replaced when the equipment was
+taken (see **Skip** → "Swap before skip"); `substituted: true`
 marks a movement where the "unavailable" action was used (see **Target
 picker** → "Unavailable weight fallback") — a lighter session forced by
 rack availability, distinguishable from a deliberate deload, and excluded
@@ -924,6 +950,48 @@ small `total` (a 2-3 movement session), "first two" and "last two"
 otherwise overlap and the very first movement could get wrongly
 downgraded.
 
+### Light day
+
+One tap sets every movement's target one step below its own derived
+baseline and marks each `deload` (Dec 6 2026, owner-queued).
+
+A lighter session was always expressible — tap `down` on each movement — but
+that is six or seven taps plus a decision at each one, so in practice it got
+logged as a normal session with weights hand-edited downward, which reads
+back as regression.
+
+- **`deload` keeps the session out of the baseline window.**
+  `movementSessionSummaries` skips a `deload` movement the same way it skips
+  a `substituted` one, so taking a light day costs nothing in future
+  suggestions. That is the point of the feature, not a side effect: the app
+  must not punish a deload it was told about in advance. Note the asymmetry
+  with supersets, which are handled *directionally* instead (they may raise a
+  baseline, never lower it) — a deload above the baseline is not a thing, so
+  there is no upside to preserve.
+- **`deload` and `substituted` stay distinct on the record.** The rack forced
+  one; the owner chose the other. Both are excluded, for different reasons.
+- **Each movement steps by its own increment**, through `stepWeight`, so a
+  dumbbell rack step and a 15 lb machine stack move by different amounts.
+  Never a flat subtraction; check #24 asserts at least two distinct step
+  sizes appear.
+- **Only offered before the first set is logged.** A light day is decided
+  walking in. Gating it there means no confirm dialog and nothing logged to
+  reconcile against new targets, and it is why remounting the pickers (via
+  `pickerNonce` in their React key) is safe — a picker seeds its chip state
+  from `mov._*` on mount, and there is nothing to lose.
+- **Undo clears the targets** rather than stepping them back up, so every
+  movement returns to its unchosen chip row with the engine's own star on it.
+  Withdrawn once a set is logged; the banner stays.
+- `lightDay` is **derived** (`sessionMovements.some((m) => m._deload)`), not
+  stored — `_deload` already rides the draft, so a resumed light day comes
+  back marked without a second field to keep in step with it.
+
+`movementSuggestion(history, mov, position, total)` was factored out in the
+same change: the three guards composed in order, previously written out in
+both `useMovementPicker` and `movementOutlook` and about to be written a
+third time here. Same reasoning that retired the rival engine inside
+`getMovementPR`.
+
 ### Unavailable weight fallback
 
 A per-movement "unavailable" action (CHANGES.md Aug 19 2026, Phase 5 —
@@ -1200,6 +1268,63 @@ Verified with `scripts/test-skip.js` (validation bar check #9, also
 `other` free-text path, un-skip reversibility, `finish()` keeping a
 zero-set skipped movement while excluding any genuinely untouched one, and
 both `buildCoachSummary`/`buildHandoff` surfacing the skip.
+
+### Swap before skip
+
+One-tap movement substitution (Dec 6 2026, owner-queued). The cardio finisher
+has offered a machine switch ahead of its skip reasons since Sep 8; a
+strength movement had only "skip", so the log shows the swap improvised by
+hand — **Oct 5 2026 defined "Dumbbell Curl" as a brand-new custom movement
+mid-session** because the thin silver bar for cable curls was in use, which
+then had to be promoted into the library by hand when check #19 went red (see
+**Movement library**). Nov 30 did the same.
+
+`swapCandidatesFor(mov, sessionMovements, customs, history)` returns the
+library's other movements in the **same muscle group**, minus today's. Same
+group is the whole criterion — what makes a swap valid is training the same
+thing, and anything finer would be a programming judgement this repo does not
+get to make (see **Scope boundary**).
+
+**Ordered most-recently-logged first**, not by position in
+`OPTIONAL_MOVEMENTS`. That ordering is arbitrary and got the one case there
+is evidence for wrong: Cable Curl's first alternate came back as Zottman
+Curl, last logged in the spring, ahead of Dumbbell Curl. Check #25 pins the
+ordering **invariant**, not which movement currently leads.
+
+- **Offered above the skip reasons** in `MovementRow`'s skip picker, the same
+  shape the cardio finisher uses, and withheld once sets are logged (a swap
+  replaces the movement outright).
+- **Also offered per-movement inside a pair**, beside each member's name
+  while it has no chosen target. Not optional polish: Cable Curl is half of a
+  pre-seeded pair, so a swap reachable only from a standalone card would miss
+  the exact case it was built for. `swapMovement` keeps the slot and the
+  `supersetId`, so the pairing survives. Skip is still not offered on a pair.
+- **`swappedFor` records what was unavailable**, and `buildHandoff`
+  aggregates it as a SWAPS section the way SKIP COUNTS aggregates skips — a
+  movement repeatedly swapped out is a programming signal, and the hand
+  version left no trace at all.
+
+### Session screen chrome
+
+Presentation only, all fixed Dec 6 2026, all pinned by check #26 — the
+session screen is read on a phone in one hand between sets, so anything that
+pushes the clock or the first movement below the fold costs something real.
+
+- **The rest protocol collapses to its first clause.** Five "·"-separated
+  clauses wrapped to four lines at the top of every session. It is reference
+  the owner already knows, so it is tap-to-expand like the coach prose. The
+  authored string is untouched — only how much of it is on screen by default.
+- **The stat tiles read as progress**, `0/6` and `0/26` rather than `0` and
+  `0`. The denominators come from `setCountFor`, so they exist before a chip
+  is tapped; a skipped movement drops out of the set denominator.
+- **Each start button carries a staleness hint** ("3d ago", "yesterday",
+  "never run"), derived from history. The decision made on that screen is
+  "which one today?", and the dates were a scroll away under "Last session
+  per type". It matters most for Legs, a once-a-week slot driven by the
+  hockey schedule. The hint sits **beside** the button, not inside it: the
+  button's text is its accessible name, and it is also what every behavioral
+  check clicks by — putting it inside broke ten checks at once.
+- **`plural(n, word)`** — four places said "1 sessions".
 
 ### Exercise notes
 
@@ -1684,7 +1809,7 @@ also `npm run test:chart-windowing`).
 | Key | Purpose |
 |---|---|
 | `at_workout_stable` | device-local history cache, merged with `sessions.json` on load — see Sync layer |
-| `at_session_draft` | in-progress session autosave, incl. `cardio` (with its skip), the session `timer`, and per-movement `targetWeight`/`chipChoice`/`suggested`/`supersetId`/`skipped`/`skipReason`/`substituted` |
+| `at_session_draft` | in-progress session autosave, incl. `cardio` (with its skip), the session `timer`, and per-movement `targetWeight`/`chipChoice`/`suggested`/`supersetId`/`skipped`/`skipReason`/`substituted`/`deload`/`swappedFor` |
 | `at_sync_cfg_v1` | sync config incl. PAT |
 | `at_sync_last` | last-sync tracking — see **Sync layer** ("Last-sync display") |
 | `at_custom_movements_v1` | movements the owner defined in-app — see **Movement library** |
@@ -2224,6 +2349,19 @@ Pec Fly, which confirms it was never one movement.
     assumed one pair per type and a standalone DB Row. See **Supersets**.
 61. **Calf Raise confirmed at 15 reps**, settling the question the Dec 6
     re-authoring flagged. No code change; the prose no longer asks.
+
+62. **One-tap light day**, owner-queued. Sets every target one step below
+    its own baseline and marks the session `deload`, which keeps it out of
+    the baseline window — so taking a light day costs nothing in future
+    suggestions. Check #24. See **Target picker** → "Light day".
+63. **One-tap movement swap**, owner-queued. Alternates from the same muscle
+    group offered above the skip reasons and beside each member of a pair,
+    ordered by what the owner last used. Retires the hand-improvised swap
+    that produced the Oct 5 custom-movement incident. Check #25. See
+    **Skip** → "Swap before skip".
+64. **Session screen chrome** — collapsed rest protocol, progress-style stat
+    tiles, staleness hints on the start buttons, and `plural()`. Check #26.
+    See **Session screen chrome**.
 
 Add new items here as they come up.
 

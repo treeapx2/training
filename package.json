@@ -26,6 +26,7 @@
     "test:cardio-reminder": "node scripts/test-cardio-reminder.js",
     "test:light-day": "node scripts/test-light-day.js",
     "test:movement-swap": "node scripts/test-movement-swap.js",
+    "test:session-chrome": "node scripts/test-session-chrome.js",
     "prepare": "git config core.hooksPath githooks"
   },
   "devDependencies": {

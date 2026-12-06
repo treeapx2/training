@@ -384,4 +384,17 @@ check("25. movement swap behavior (test-movement-swap.js)", () => {
   );
 });
 
+// Check #26 — Session-tab chrome. Not logic, but all screen real estate on a
+// phone held in one hand mid-set, and all of it was wrong at once on Dec 6
+// 2026: the rest protocol wrapped to four lines above the clock, the two stat
+// tiles read "0" and "0" for the whole first movement, the start buttons gave
+// no hint which session was due, and four places said "1 sessions".
+check("26. session screen chrome (test-session-chrome.js)", () => {
+  execFileSync(
+    process.execPath,
+    [path.join(repoRoot, "scripts", "test-session-chrome.js")],
+    { stdio: "pipe" },
+  );
+});
+
 process.exit(failed ? 1 : 0);
