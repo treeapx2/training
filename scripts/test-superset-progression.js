@@ -562,10 +562,16 @@ async function checkRejectedUpAgainstRealHistory() {
   if (!accepted || accepted.suggested !== "up" || accepted.chipChoice !== "up") {
     throw new Error("expected Pec Fly to record up->up on Oct 12 2026");
   }
-  if (window.recentlyRejectedUp(window.movementSessionSummaries(hist, "Pec Fly", 10))) {
-    throw new Error("Pec Fly accepted the chip on Oct 12 and must no longer register as rejected");
+  // Evaluated against history TRUNCATED at Oct 12, so this documents what the
+  // Oct 12 acceptance did at the time. Run against the whole live log it would
+  // flip the moment the owner declines `up` twice again at the new weight —
+  // which is the mechanism working, not a regression. (Pec Fly did exactly
+  // that at 165 on Nov 27 and Dec 1.)
+  const throughOct12 = hist.filter((e) => new Date(e.date) <= new Date("Oct 12, 2026"));
+  if (window.recentlyRejectedUp(window.movementSessionSummaries(throughOct12, "Pec Fly", 10))) {
+    throw new Error("Pec Fly accepted the chip on Oct 12 and must not register as rejected as of that date");
   }
-  console.log("PASS: Pec Fly's two rejections then an acceptance clears the suppression (real log)");
+  console.log("PASS: Pec Fly's two rejections then an acceptance clears the suppression (real log, as of Oct 12)");
   window.close();
 }
 

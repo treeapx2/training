@@ -295,8 +295,12 @@ async function checkProbeAboveTargetWithholdsUpInsteadOfForcingDown() {
   window.close();
 }
 
-// The live log, not a fixture: both movements the Oct 10 note named must now
-// sit at 150 and hold there.
+// The live log, not a fixture. What is pinned here is the PROBE MECHANISM on
+// the frozen Oct 5 records, not the weight those movements sit at today — the
+// owner training is what moves that, and an assertion on today's derivation
+// goes stale by design (see CLAUDE.md, "Still open"). Oct 5 scored a 165 probe
+// over a clean 150; the invariant is that the probe never drags the baseline
+// below the weight that was actually planned and met.
 async function checkOct5ProbeInTheCommittedLog() {
   const { window } = await mount();
   const hist = JSON.parse(fs.readFileSync(path.join(repoRoot, "sessions.json"), "utf8"));
@@ -311,14 +315,14 @@ async function checkOct5ProbeInTheCommittedLog() {
       throw new Error(`${name} Oct 5 should score as a clean 150, got ${oct5.topWeight} floor=${oct5.hitFloor}`);
     }
     const derived = window.deriveCurrentWeight(hist, { name, reps: 10, increment, current: "135 lb" });
-    if (derived !== 150) {
-      throw new Error(`${name} should derive 150 ("need to hit at least 150 ... from now on"), got ${derived}`);
+    if (!(derived >= 150)) {
+      throw new Error(`${name} must never derive below the 150 it planned and met on Oct 5 ("need to hit at least 150 ... from now on"), got ${derived}`);
     }
     const call = window.suggestChip(hist, name, 10);
     if (call === "down") {
       throw new Error(`${name} must not suggest down off a probe session`);
     }
-    console.log(`PASS: ${name} derives 150 and suggests ${call} against the committed log`);
+    console.log(`PASS: ${name} scores Oct 5 as a 150 + probe, derives ${derived} (>= 150), suggests ${call}`);
   });
   window.close();
 }
