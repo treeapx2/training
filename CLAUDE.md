@@ -153,9 +153,15 @@ subprocess:
   see **Sync layer** → "Last-sync display".
 - **#7** `scripts/test-target-picker.js` — ramp/derive*/suggestChip/
   positional-downgrade, plus the ceiling downgrade (`up` withheld once the
-  rack has nothing heavier), see **Target picker**.
+  rack has nothing heavier), the single-engine invariant (all 17 defaults'
+  rendered outlook equals `suggestChip`'s downgraded call, nothing advertises
+  an increase the engine does not suggest, and a `consistentSessions` grep
+  guards against the retired heuristic returning), and a card face showing the
+  derived weight rather than `BLOCK.current`, see **Target picker**.
 - **#8** `scripts/test-superset.js` — the three revised pre-seeded pairs,
-  per-movement chips, link/unlink, see **Supersets**.
+  per-movement chips, link/unlink, and a pair carrying a group chip, a
+  position range and reorder arrows that move both members as one block
+  without splitting the card, see **Supersets**.
 - **#9** `scripts/test-skip.js` — skip/un-skip, persistence, coach
   summary/handoff, see **Skip**.
 - **#10** `scripts/test-cardio-default.js` — Stairmaster default without
@@ -759,6 +765,53 @@ consolidation floor or RPE ≥9 still yield `down` despite a fresh jump; a
 withholding `up` instead of forcing `down` — pinned on fixtures and on the
 committed Oct 5 2026 Seated Row / Lat Pulldown records.
 
+**One progression engine, not two** (`movementOutlook`, Dec 6 2026 review).
+The app carried a second, much older progression heuristic inside
+`getMovementPR`: an **all-time** count of sessions hitting >=10 reps at the
+movement's max weight at RPE <=8, threshold 2, no window and no recency. It
+predated every guard in `suggestChip` and knew about none of them, and its
+verdict was rendered in two places — the Block tab AND the in-session movement
+card, where it sat directly above the chips it contradicted.
+
+Measured against the committed log it disagreed with `suggestChip` on **10 of
+the 17** trained movements. It told DB Row to test past the rack's 50 lb
+ceiling, called Lateral Raise "ready to test next weight (17 sessions)" after
+nine months parked at 15, and printed "ready to test next weight (13
+sessions)" directly beside Leg Press's own *"HOLD 185 — do NOT add weight"*
+prose. A green badge on nearly every movement carries no information; two
+engines on one screen is worse than one wrong engine, because the reader
+cannot tell which to believe.
+
+`getMovementPR` is now a purely factual read (heaviest ever, best reps at it,
+date). `movementOutlook(history, mov, opts)` is the single progression read,
+built from the same functions the chips use, applied in the same order. Two
+ways in: `{ call }` passes a suggestion `useMovementPicker` has already
+downgraded, so an in-session card's text and the star on its own chips are
+one decision rather than two; `{ position, total }` applies the downgrades
+itself, for the Block tab, which has no live session and passes the
+movement's index in its own default list — the position it would actually
+open at. It returns `null` for a movement with no baseline, so a never-logged
+movement advertises nothing rather than guessing.
+
+**A card face shows the derived weight, not `BLOCK.current`.** The collapsed
+movement card and the Block tab row both printed `mov.current`, the
+hand-authored string that goes stale between coach updates — the exact
+staleness the target picker was built to kill. On Dec 6 2026 Seated Row's card
+read "135 lb" while its own chips offered 150 / 165 / 180, and the Block tab
+printed "Pec Fly 135 lb" with "best: 165 lb × 10" on the line directly
+beneath. Both now show the chosen target once a chip is tapped, otherwise the
+derived baseline; `current` survives only as what it is meant to be, the
+fallback for a movement with no history. The Block tab's "best:" line also
+uses `weightLabelFor` instead of a hardcoded `lb`.
+
+Verified in `scripts/test-target-picker.js` (check #7) as an INVARIANT rather
+than a snapshot: for all 17 defaults the rendered outlook must equal
+`suggestChip`'s own downgraded call, no line may advertise an increase the
+engine does not suggest, an advertised increase must be a real step on the
+rack, and the count of advertised movements must sit strictly between 0 and
+17. A grep for `consistentSessions` — the retired engine's own counter —
+guards the build against reintroduction.
+
 `applyPositionalDowngrade(suggested, position, total)` demotes a computed
 `up` to `hold` when the movement is in the **last two** positions of
 today's `sessionMovements` — queue position materially affects output
@@ -913,6 +966,24 @@ for load, and the feature assumes weight-matched pairing. Nothing is removed;
 `handleUpdate("_add", "_add", "_add")` on both movements' pickers at once
 — appending one paired working set to both movements in a single tap
 ("need ability to add more superset rounds").
+
+**A pair moves as one block** (Dec 6 2026 review). The `pair` render branch
+carried no header at all — no group chip, no queue position, and crucially no
+▲/▼ — while the `single` branch had all three. A superset was therefore the
+one thing in a session that could not be reordered: repositioning it meant
+unlink, move twice, relink, regenerating both ramps on each link change. The
+log says this was routine, not rare: the owner pulls the biceps superset ahead
+of DB Row + Reverse Fly in **6 of the last 10 pull sessions**.
+
+A pair now renders the same header a single movement gets, with the position
+as a range (`#5–6`) and arrows driving `movePairUp`/`movePairDown`. Those lift
+the neighbouring movement *over* the pair rather than performing two swaps, so
+the two members are never transiently split and the combined card survives the
+move. The group chip shows both groups when they differ.
+
+**Skip is still not offered on a pair** — unchanged from the original scope
+note below, and still an open design question: skipping one half of a pair and
+skipping both are different actions and the UI has room for one affordance.
 
 **Rendering:** `SessionScreen` groups `sessionMovements` into render groups
 each render (`renderGroups` — consecutive movements sharing a `supersetId`
@@ -1349,6 +1420,21 @@ from the clock, never replayed.
   first, so the phone's copy beats the repo's and the next finished session
   pushes it back. Each correction needs SyncPanel's **"replace local from
   remote"** on the phone before the next session.
+- **The clock is pinned, not parked in the header** (Dec 6 2026 review). A
+  session is logged one set at a time with the phone in hand, so the header
+  scrolls out of view inside the first movement and used to take the elapsed
+  time with it — the one number the 45-minute budget is measured against, and
+  the number the cardio reminder is about to interrupt over. It now sits in a
+  `position: sticky` bar at `top: 0` carrying the session label, the clock,
+  the budget, and pause / start cardio. There is exactly **one** clock, so a
+  pinned bar and a header copy can never show different times; the check
+  asserts that count. The bar pads itself by
+  `calc(7px + env(safe-area-inset-top, 0px))` because the shell sets
+  `viewport-fit=cover` and `apple-mobile-web-app-capable`, so in the installed
+  PWA the viewport runs underneath the status bar and a bar pinned flush would
+  read through it. `env()` resolves to 0 everywhere else, so Safari and
+  desktop are unchanged. jsdom drops `env()` declarations, so check #20
+  asserts the padding against the built source and the rest against the DOM.
 - Past 45 minutes of lifting the clock turns amber and nothing else happens:
   "no alarms, no blocking".
 
@@ -1990,6 +2076,24 @@ Pec Fly, which confirms it was never one movement.
   hammers (I did the other way this time)"* — the Pull defaults already run
   Cable Curl ahead of Hammer Curl; that session had been reordered by hand, and
   Oct 10 is back to the declared order.
+
+53. **One progression engine.** `getMovementPR` carried an all-time heuristic
+    that contradicted `suggestChip` on 10 of 17 trained movements and rendered
+    on both the Block tab and the in-session card. Replaced by the shared
+    `movementOutlook`, with the invariant pinned in check #7 rather than a
+    snapshot of which movements are currently advertised. See **Target
+    picker** → "One progression engine, not two".
+54. **Card faces show the derived weight.** Both the collapsed movement card
+    and the Block tab row printed `BLOCK.current`; Seated Row read "135 lb"
+    beside chips offering 150 / 165 / 180. `current` is a fallback again. See
+    the same section.
+55. **A superset pair can be reordered.** The `pair` branch had no header and
+    no ▲/▼, so a pair was the one thing in a session that could not be moved —
+    while the owner moves the biceps pair forward in 6 of 10 pull sessions.
+    See **Supersets** → "A pair moves as one block".
+56. **The clock is pinned.** It scrolled away inside the first movement. Now a
+    sticky bar, safe-area padded for the installed PWA, and the only clock in
+    the session. See **Session timer**.
 
 Add new items here as they come up.
 

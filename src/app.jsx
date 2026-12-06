@@ -1013,8 +1013,22 @@ function getAllMovements(history) {
   return Array.from(names).sort();
 }
 
-// PR logic: rep ceiling is 10. Chase 10 reps → then lower RPE → then test next weight.
-// Also track best RPE at max weight × 10 reps to know when to progress.
+// The heaviest weight ever logged for a movement and the best reps at it.
+// This is a FACTUAL read of history and nothing more.
+//
+// It used to also return a `status` verdict — "ready to test next weight (N
+// sessions)" — computed from an all-time count of sessions hitting >=10 reps
+// at max weight at RPE <=8, threshold 2, no window and no recency. That was a
+// SECOND progression engine, written long before `suggestChip` grew the probe
+// rule, the rejection memory, the rack-ceiling guard and the superset
+// directionality, and it knew about none of them. Rendered on both the Block
+// tab and the in-session card, it contradicted the chips on 10 of the 17
+// trained movements (Dec 6 2026 review): it told DB Row to test past the
+// rack's 50 lb ceiling, called Lateral Raise ready after 17 sessions parked
+// at 15, and sat directly beside Leg Press's own "do NOT add weight" prose.
+// Two engines on one screen is worse than a wrong one, because the reader
+// cannot tell which to believe. Progression now has exactly one source:
+// `movementOutlook`, below.
 function getMovementPR(history, movName) {
   let maxWeight = 0;
   let bestRepsAtMax = 0;
@@ -1044,41 +1058,11 @@ function getMovementPR(history, movName) {
     });
   });
   if (maxWeight === 0) return null;
-
-  // Count sessions with 10 reps at max weight AND RPE ≤ 8
-  let consistentSessions = 0;
-  [...history].forEach((session) => {
-    const mov = session.movements.find((m) => m.name === movName);
-    if (!mov) return;
-    const qualifies = mov.sets.some((s) => {
-      const w = parseFloat(s.weight);
-      const r = parseInt(s.reps);
-      const rpe = parseFloat(s.rpe);
-      return w === maxWeight && r >= 10 && rpe && rpe <= 8;
-    });
-    if (qualifies) consistentSessions++;
-  });
-  let status, statusColor;
-  if (bestRepsAtMax < 10) {
-    status = `chase 10 (best: ${bestRepsAtMax})`;
-    statusColor = "#185FA5";
-  } else if (consistentSessions >= 2) {
-    status = `ready to test next weight (${consistentSessions} sessions)`;
-    statusColor = "#3B6D11";
-  } else if (bestRPEAtMax10 !== null && bestRPEAtMax10 <= 8) {
-    status = `hold — need 2 consistent sessions (${consistentSessions}/2)`;
-    statusColor = "#D97706";
-  } else {
-    status = `hold — lower RPE first (best: ${bestRPEAtMax10 || "?"})`;
-    statusColor = "#888";
-  }
   return {
     weight: maxWeight,
     reps: bestRepsAtMax,
     date: prDate,
-    status,
-    statusColor,
-    consistentSessions,
+    bestRpeAtTargetReps: bestRPEAtMax10,
   };
 }
 
@@ -1869,6 +1853,58 @@ function applyCeilingDowngrade(suggested, mov, holdWeight) {
   return stepWeight(mov, holdWeight, 1) <= holdWeight ? "hold" : suggested;
 }
 
+// THE single progression read, shared by the Block tab and the in-session
+// movement card so the two can never disagree (see `getMovementPR`, above,
+// for the rival engine this replaced).
+//
+// Everything here comes from the same functions the chips use, applied in the
+// same order, so what a card advertises is exactly what tapping it will do.
+// Two ways in:
+//   { call }             — a suggestion already downgraded by
+//                          useMovementPicker. The in-session card passes its
+//                          own `suggested` prop so the text and the star on
+//                          its chips are the same decision, not two.
+//   { position, total }  — no live session, so apply the downgrades here. The
+//                          Block tab passes the movement's index in its
+//                          session's default list, which is the position it
+//                          would actually open at.
+// Returns null for a movement with no usable baseline, so a never-logged
+// movement advertises nothing rather than guessing.
+function movementOutlook(history, mov, opts) {
+  const o = opts || {};
+  if (!mov) return null;
+  const hold = deriveCurrentWeight(history, mov);
+  if (!(hold > 0)) return null;
+  let call = o.call;
+  if (!call) {
+    call = suggestChip(history, mov.name, mov.reps);
+    if (typeof o.position === "number" && typeof o.total === "number") {
+      call = applyPositionalDowngrade(call, o.position, o.total);
+    }
+    call = applyCeilingDowngrade(call, mov, hold);
+  }
+  const target =
+    call === "up"
+      ? stepWeight(mov, hold, 1)
+      : call === "down"
+        ? stepWeight(mov, hold, -1)
+        : hold;
+  const unit = weightLabelFor(mov);
+  return {
+    call,
+    hold,
+    target,
+    unit,
+    label:
+      call === "up"
+        ? `ready to test ${target} ${unit}`
+        : call === "down"
+          ? `back off to ${target} ${unit}`
+          : `hold ${target} ${unit}`,
+    color: call === "up" ? "#3B6D11" : call === "down" ? "#D97706" : "#888",
+  };
+}
+
 // Steps one chip position from `value`: n=-1 down, +1 up, 0 = same. Movements
 // with a `steps` array (every dumbbell movement shares DUMBBELL_STEPS, the
 // rack's actual available plates) walk the array, snapping to the nearest
@@ -2209,7 +2245,11 @@ function SetLogger({
   onUnavailable,
 }) {
   const [showWhy, setShowWhy] = useState(false);
-  const pr = history ? getMovementPR(history, mov.name) : null;
+  // Same decision as the star on this card's own chips — `suggested` is the
+  // value useMovementPicker already ran the downgrades over.
+  const outlook = history
+    ? movementOutlook(history, mov, { call: suggested })
+    : null;
   const chartData = history ? getMovementHistory(history, mov.name) : [];
   return (
     /*#__PURE__*/ <div
@@ -2282,15 +2322,15 @@ function SetLogger({
                 unavailable
               </button>
             )}
-            {pr && (
+            {outlook && (
               /*#__PURE__*/ <span
                 style={{
                   fontSize: 10,
-                  color: pr.statusColor,
+                  color: outlook.color,
                   fontWeight: 600,
                 }}
               >
-                {pr.reps < 10 ? `best ${pr.weight}lb×${pr.reps}` : pr.status}
+                {outlook.label}
               </span>
             )}
           </div>
@@ -2795,6 +2835,17 @@ function MovementRow({
     substituted,
     handleUnavailable,
   } = useMovementPicker(mov, history, position, total, onChange);
+  // The face of a collapsed card used to print BLOCK.current, a hand-authored
+  // string that goes stale between coach updates — the exact staleness the
+  // target picker was built to kill. On Dec 6 2026 Seated Row's card read
+  // "135 lb" while its own chips offered 150 / 165 / 180. Show the weight this
+  // movement is actually going to be worked at: the chosen target once a chip
+  // has been tapped, otherwise the derived baseline. `current` survives only
+  // as what it is meant to be — the fallback for a movement with no history.
+  const faceOutlook = movementOutlook(history, mov, { call: suggested });
+  const collapsedWeight = faceOutlook
+    ? `${mov._targetWeight || faceOutlook.hold} ${faceOutlook.unit}`
+    : mov.current;
 
   if (skipped) {
     // Skipped movements render collapsed with the reason visible — no
@@ -2893,7 +2944,7 @@ function MovementRow({
               marginTop: 2,
             }}
           >
-            {mov.current}
+            {collapsedWeight}
           </div>
           {done && (
             /*#__PURE__*/ <div
@@ -4149,6 +4200,36 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
     });
     bumpTick();
   };
+  // A linked pair moves as ONE block: the two movements have to stay adjacent
+  // or they stop rendering as a combined card at all (see `renderGroups`).
+  // Until now a pair could not be moved by any means — the `pair` render
+  // branch carried no controls, so repositioning a superset meant unlink,
+  // move twice, relink, and the ramps regenerate on each link change. The
+  // owner pulls the biceps superset ahead of DB Row + Reverse Fly in 6 of the
+  // last 10 pull sessions (Dec 6 2026 review), so this was a routine action
+  // with no affordance for it. Implemented as lifting the neighbour over the
+  // pair rather than two swaps, so the pair is never transiently split.
+  const movePairUp = (idxA) => {
+    if (idxA <= 0) return;
+    setSessionMovements((prev) => {
+      if (idxA <= 0 || idxA + 1 > prev.length - 1) return prev;
+      const a = [...prev];
+      const [above] = a.splice(idxA - 1, 1);
+      a.splice(idxA + 1, 0, above);
+      return a;
+    });
+    bumpTick();
+  };
+  const movePairDown = (idxA) => {
+    setSessionMovements((prev) => {
+      if (idxA + 2 > prev.length - 1) return prev;
+      const a = [...prev];
+      const [below] = a.splice(idxA + 2, 1);
+      a.splice(idxA, 0, below);
+      return a;
+    });
+    bumpTick();
+  };
   // Adds a library movement (or a freshly defined one) to the end of today's
   // session — CHANGES.md Sep 8 2026, Phase 4. Appended rather than inserted:
   // position drives the ramp shape now (Phase 1), so where a movement lands
@@ -4810,101 +4891,125 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
         >
           rest {session.rest}
         </div>
-        {/* Session timer, sat alongside the rest target. Past the 45-minute
-            lifting budget the clock just turns amber — "no alarms, no
-            blocking". It measures LIFTING only: once cardio starts the clock
-            stops for good and the cardio minutes come from the finisher
-            entry. */}
-        <div
+      </div>
+      {/* The clock follows you down the page.
+          A session is logged set by set with the phone in one hand, so the
+          header scrolls out of view inside the first movement — taking the
+          elapsed time with it, which is the one number the 45-minute lifting
+          budget is measured against, and the number the cardio reminder is
+          about to interrupt you over. It used to sit beside the rest target
+          up there; now it is pinned, and it is the ONLY clock, so a pinned
+          bar and a header can never show different times. */}
+      <div
+        style={{
+          position: "sticky",
+          top: 0,
+          zIndex: 30,
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          padding: "7px 10px",
+          // The shell sets viewport-fit=cover and apple-mobile-web-app-capable,
+          // so in the installed PWA the viewport runs underneath the status
+          // bar: pinned at top 0, this bar's own background covers that strip
+          // and its contents need pushing clear of it. Padding rather than a
+          // top offset, so the bar reads as one solid surface up to the screen
+          // edge instead of leaving a translucent gap. env() resolves to 0
+          // wherever there is no inset, so Safari and desktop are unaffected.
+          paddingTop: "calc(7px + env(safe-area-inset-top, 0px))",
+          marginBottom: 14,
+          background: "rgba(249,249,248,0.93)",
+          backdropFilter: "saturate(180%) blur(12px)",
+          WebkitBackdropFilter: "saturate(180%) blur(12px)",
+          border: "0.5px solid #e5e5e3",
+          borderRadius: 10,
+        }}
+      >
+        <span
           style={{
-            textAlign: "right",
+            fontSize: 10,
+            fontWeight: 700,
+            color: session.color,
+            textTransform: "uppercase",
+            letterSpacing: "0.08em",
+            background: session.bg,
+            padding: "2px 6px",
+            borderRadius: 6,
             whiteSpace: "nowrap",
           }}
         >
-          <div
+          {session.label}
+        </span>
+        <span
+          style={{
+            fontSize: 17,
+            fontWeight: 700,
+            fontVariantNumeric: "tabular-nums",
+            color: overBudget ? "#b8860b" : "#111",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {formatDuration(elapsed.liftingMs)}
+        </span>
+        <span
+          style={{
+            fontSize: 10,
+            color: "#bbb",
+            fontWeight: 600,
+            flex: 1,
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+          }}
+        >
+          {!timer.running
+            ? timer.phase === "cardio"
+              ? "final"
+              : "paused"
+            : timer.phase === "cardio"
+              ? "cardio"
+              : "/ " + LIFTING_TARGET_MIN + "m"}
+        </span>
+        {timer.phase === "lifting" && (
+          /*#__PURE__*/ <button
+            onClick={() =>
+              setTimer((t) => (t.running ? timerPaused(t) : timerResumed(t)))
+            }
             style={{
-              fontSize: 15,
-              fontWeight: 700,
-              fontVariantNumeric: "tabular-nums",
-              color: overBudget ? "#b8860b" : "#111",
+              fontSize: 11,
+              color: "#888",
+              background: "none",
+              border: "none",
+              padding: 0,
+              cursor: "pointer",
+              textDecoration: "underline",
+              textDecorationStyle: "dotted",
+              whiteSpace: "nowrap",
             }}
           >
-            {formatDuration(elapsed.liftingMs)}
-            {!timer.running && (
-              /*#__PURE__*/ <span
-                style={{
-                  fontSize: 10,
-                  fontWeight: 600,
-                  color: "#bbb",
-                  marginLeft: 4,
-                }}
-              >
-                {timer.phase === "cardio" ? "final" : "paused"}
-              </span>
-            )}
-          </div>
-          <div
+            {timer.running ? "pause" : "resume"}
+          </button>
+        )}
+        {timer.phase === "lifting" && (
+          /*#__PURE__*/ <button
+            onClick={() => {
+              setTimer((t) => timerCardioStarted(t));
+              setTimerNow(Date.now());
+            }}
             style={{
-              fontSize: 10,
-              color: "#bbb",
-              marginTop: 1,
+              fontSize: 11,
+              color: "#888",
+              background: "none",
+              border: "none",
+              padding: 0,
+              cursor: "pointer",
+              textDecoration: "underline",
+              textDecorationStyle: "dotted",
+              whiteSpace: "nowrap",
             }}
           >
-            {timer.phase === "cardio"
-              ? "lifting done · cardio from entry (~" +
-                CARDIO_TARGET_MIN +
-                "m)"
-              : "lifting / " + LIFTING_TARGET_MIN + "m target"}
-          </div>
-          <div
-            style={{
-              display: "flex",
-              gap: 8,
-              justifyContent: "flex-end",
-              marginTop: 3,
-            }}
-          >
-            {timer.phase === "lifting" && (
-              /*#__PURE__*/ <button
-                onClick={() =>
-                  setTimer((t) => (t.running ? timerPaused(t) : timerResumed(t)))
-                }
-                style={{
-                  fontSize: 11,
-                  color: "#888",
-                  background: "none",
-                  border: "none",
-                  padding: 0,
-                  cursor: "pointer",
-                  textDecoration: "underline",
-                  textDecorationStyle: "dotted",
-                }}
-              >
-                {timer.running ? "pause" : "resume"}
-              </button>
-            )}
-            {timer.phase === "lifting" && (
-              /*#__PURE__*/ <button
-                onClick={() => {
-                  setTimer((t) => timerCardioStarted(t));
-                  setTimerNow(Date.now());
-                }}
-                style={{
-                  fontSize: 11,
-                  color: "#888",
-                  background: "none",
-                  border: "none",
-                  padding: 0,
-                  cursor: "pointer",
-                  textDecoration: "underline",
-                  textDecorationStyle: "dotted",
-                }}
-              >
-                start cardio
-              </button>
-            )}
-          </div>
-        </div>
+            start cardio
+          </button>
+        )}
       </div>
       {remindCardio && (
         /*#__PURE__*/ <div
@@ -5006,6 +5111,12 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
       </div>
       {renderGroups.map((g) => {
         if (g.kind === "pair") {
+          const pairGroup =
+            g.movA._group === g.movB._group
+              ? g.movA._group || "Other"
+              : `${g.movA._group || "Other"} / ${g.movB._group || "Other"}`;
+          const pairFirst = g.idxA === 0;
+          const pairLast = g.idxB === sessionMovements.length - 1;
           return (
             /*#__PURE__*/ <div
               key={g.movA.name + "+" + g.movB.name}
@@ -5013,6 +5124,79 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
                 marginTop: 10,
               }}
             >
+              {/* Same header a single movement gets: group chip, queue
+                  position, reorder. A pair spans two slots, so the position
+                  reads as a range and the arrows move both at once. */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  margin: "0 0 4px",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    color: session.color,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.08em",
+                    background: session.bg,
+                    padding: "2px 6px",
+                    borderRadius: 6,
+                  }}
+                >
+                  {pairGroup}
+                </span>
+                <div
+                  style={{
+                    flex: 1,
+                    height: "0.5px",
+                    background: "#e5e5e3",
+                  }}
+                />
+                <span
+                  style={{
+                    fontSize: 10,
+                    color: "#bbb",
+                    marginRight: 4,
+                    fontWeight: 600,
+                  }}
+                >
+                  #{g.idxA + 1}–{g.idxB + 1}
+                </span>
+                <button
+                  onClick={() => movePairUp(g.idxA)}
+                  disabled={pairFirst}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    cursor: pairFirst ? "default" : "pointer",
+                    fontSize: 12,
+                    color: pairFirst ? "#e5e5e3" : "#bbb",
+                    padding: "2px 4px",
+                    lineHeight: 1,
+                  }}
+                >
+                  ▲
+                </button>
+                <button
+                  onClick={() => movePairDown(g.idxA)}
+                  disabled={pairLast}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    cursor: pairLast ? "default" : "pointer",
+                    fontSize: 12,
+                    color: pairLast ? "#e5e5e3" : "#bbb",
+                    padding: "2px 4px",
+                    lineHeight: 1,
+                  }}
+                >
+                  ▼
+                </button>
+              </div>
               <SupersetRow
                 movA={g.movA}
                 movB={g.movB}
@@ -5460,6 +5644,12 @@ function BlockScreen({ history }) {
             </div>
             {s.movements.map((m, i) => {
               const pr = getMovementPR(history, m.name);
+              // No live session here, so pass the movement's index in its own
+              // default list — the position it would actually open at.
+              const outlook = movementOutlook(history, m, {
+                position: i,
+                total: s.movements.length,
+              });
               const chartData = getMovementHistory(history, m.name);
               const isOpen = openMovement === m.name;
               return (
@@ -5499,16 +5689,16 @@ function BlockScreen({ history }) {
                       >
                         {m.target}
                       </div>
-                      {pr && (
+                      {outlook && (
                         /*#__PURE__*/ <div
                           style={{
                             fontSize: 10,
-                            color: pr.statusColor,
+                            color: outlook.color,
                             marginTop: 3,
                             fontWeight: 500,
                           }}
                         >
-                          {pr.status}
+                          {outlook.label}
                         </div>
                       )}
                     </div>
@@ -5529,7 +5719,9 @@ function BlockScreen({ history }) {
                             color: "#111",
                           }}
                         >
-                          {m.current}
+                          {outlook
+                            ? `${outlook.hold} ${outlook.unit}`
+                            : m.current}
                         </div>
                         {pr && (
                           /*#__PURE__*/ <div
@@ -5539,7 +5731,7 @@ function BlockScreen({ history }) {
                               marginTop: 1,
                             }}
                           >
-                            best: {pr.weight} lb × {pr.reps}
+                            best: {pr.weight} {weightLabelFor(m)} × {pr.reps}
                           </div>
                         )}
                       </div>

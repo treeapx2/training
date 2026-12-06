@@ -247,11 +247,93 @@ async function checkManualLinkOfNonSeededPair() {
   window.close();
 }
 
+// A pair is a block in the queue and has to move as one. Before Dec 6 2026
+// the `pair` render branch carried no header at all — no group chip, no
+// position, and crucially no reorder arrows — so a superset was the one thing
+// in a session that could not be moved. The owner pulls the biceps superset
+// ahead of DB Row + Reverse Fly in 6 of the last 10 pull sessions, which
+// meant unlink / move / move / relink every time (and a ramp regeneration on
+// each link change).
+async function checkPairMovesAsOneBlock() {
+  const { window, errors } = await mount();
+  click(window, byText(window, "button", "Pull"));
+  await sleep(window, 80);
+
+  const names = () =>
+    Array.from(window.document.querySelectorAll("#root *"))
+      .filter((el) => el.children.length === 0)
+      .map((el) => (el.textContent || "").trim());
+
+  // The pre-seeded Pull pair sits last and now advertises its span.
+  const header = names().find((t) => /^#\d+–\d+$/.test(t));
+  if (!header) {
+    throw new Error("a superset pair must show its queue position as a range, e.g. #5–6");
+  }
+  if (header !== "#5–6") {
+    throw new Error(`expected the Pull pair to open at #5–6, got ${header}`);
+  }
+
+  const pairBar = Array.from(window.document.querySelectorAll("div")).find((d) =>
+    /^SUPERSET · /.test((d.textContent || "").trim()),
+  );
+  if (!pairBar) throw new Error("no SUPERSET card rendered");
+  const pairLabel = (pairBar.textContent || "").trim().replace(/unlink.*$/, "").trim();
+
+  // The arrows live in the pair's own header row, the one carrying "#5–6".
+  const headerRow = Array.from(window.document.querySelectorAll("div")).filter(
+    (d) => (d.textContent || "").includes("#5–6") && (d.textContent || "").includes("▲"),
+  ).pop();
+  if (!headerRow) throw new Error("the pair header has no reorder controls");
+  const up = Array.from(headerRow.querySelectorAll("button")).find(
+    (b) => b.textContent.trim() === "▲",
+  );
+  const down = Array.from(headerRow.querySelectorAll("button")).find(
+    (b) => b.textContent.trim() === "▼",
+  );
+  if (!up || !down) throw new Error("the pair header must offer both ▲ and ▼");
+  if (!down.disabled) throw new Error("a pair in the final slots cannot move down");
+
+  // Moving up lifts the movement above OVER the pair — the two stay adjacent,
+  // so the combined card survives the move.
+  click(window, up);
+  await sleep(window, 80);
+  const movedHeader = names().find((t) => /^#\d+–\d+$/.test(t));
+  if (movedHeader !== "#4–5") {
+    throw new Error(`pair should have moved to #4–5, got ${movedHeader}`);
+  }
+  const stillPaired = Array.from(window.document.querySelectorAll("div")).find((d) =>
+    /^SUPERSET · /.test((d.textContent || "").trim()),
+  );
+  if (!stillPaired) throw new Error("the pair stopped rendering as a combined card after moving");
+  if ((stillPaired.textContent || "").trim().replace(/unlink.*$/, "").trim() !== pairLabel) {
+    throw new Error("moving the pair changed which movements are in it");
+  }
+
+  // ...and back down again, so the control is reversible, not one-way.
+  const headerRow2 = Array.from(window.document.querySelectorAll("div")).filter(
+    (d) => (d.textContent || "").includes("#4–5") && (d.textContent || "").includes("▲"),
+  ).pop();
+  const down2 = Array.from(headerRow2.querySelectorAll("button")).find(
+    (b) => b.textContent.trim() === "▼",
+  );
+  if (down2.disabled) throw new Error("a pair that is no longer last must be able to move down");
+  click(window, down2);
+  await sleep(window, 80);
+  if (names().find((t) => /^#\d+–\d+$/.test(t)) !== "#5–6") {
+    throw new Error("moving the pair back down did not restore its position");
+  }
+
+  if (errors.length) throw new Error("runtime errors: " + errors.join(" | "));
+  console.log("PASS: a superset pair carries a group chip, a position range, and moves as one block");
+  window.close();
+}
+
 async function main() {
   await checkPreSeededPairsRenderForEveryType();
   await checkChipsAndFinishPersistSupersetId();
   await checkUnlinkPreservesLoggedDataAndBreaksThePair();
   await checkManualLinkOfNonSeededPair();
+  await checkPairMovesAsOneBlock();
   console.log("ALL PASS");
 }
 

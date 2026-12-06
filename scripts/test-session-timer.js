@@ -123,15 +123,56 @@ async function checkTimerStartsAutomaticallyAndPauses() {
   await sleep(window, 60);
 
   const text = rootText(window);
-  if (!/\d+:\d\d/.test(text)) throw new Error("no elapsed clock rendered in the session header");
-  if (!text.includes("45m target")) {
-    throw new Error("expected the 45-minute lifting target alongside the clock");
+  if (!/\d+:\d\d/.test(text)) throw new Error("no elapsed clock rendered in the session");
+  if (!/45m/.test(text)) {
+    throw new Error("expected the 45-minute lifting budget alongside the clock");
   }
-  if (!text.includes("rest ")) throw new Error("the clock should sit alongside the rest target");
+  if (!text.includes("rest ")) throw new Error("the rest target should still render");
   // Running, so a pause action is offered rather than a resume.
   if (!byText(window, "button", "pause")) throw new Error("timer did not start automatically (no pause action)");
   if (byText(window, "button", "resume")) throw new Error("a freshly started timer should not offer resume");
-  console.log("PASS: the timer starts automatically when a session is started, alongside the rest target");
+  console.log("PASS: the timer starts automatically when a session is started");
+
+  // The clock is PINNED, not parked in the header (Dec 6 2026). A session is
+  // logged one set at a time with the phone in hand, so the header scrolls
+  // away inside the first movement and used to take the elapsed time with it.
+  // Assert the structural property rather than a pixel: the element showing
+  // the clock sits inside a position:sticky container anchored at the top,
+  // and the pause / start-cardio controls ride along with it.
+  const clockEl = Array.from(window.document.querySelectorAll("#root *")).find(
+    (el) => el.children.length === 0 && /^\d+:\d\d$/.test((el.textContent || "").trim()),
+  );
+  if (!clockEl) throw new Error("could not find the rendered clock element");
+  let stickyBar = null;
+  for (let el = clockEl.parentElement; el && el.id !== "root"; el = el.parentElement) {
+    if (el.style && el.style.position === "sticky") { stickyBar = el; break; }
+  }
+  if (!stickyBar) throw new Error("the clock must sit in a position:sticky container so it survives scrolling");
+  if (stickyBar.style.top !== "0px" && stickyBar.style.top !== "0") {
+    throw new Error(`the sticky clock must be anchored at the top edge, got "${stickyBar.style.top}"`);
+  }
+  // It pins flush to the screen edge, so in the installed PWA (viewport-fit=
+  // cover) its own padding has to clear the status bar. jsdom drops env()
+  // declarations, so this is asserted against the built source.
+  if (!/calc\(7px \+ env\(safe-area-inset-top/.test(fs.readFileSync(indexPath, "utf8"))) {
+    throw new Error("the pinned clock must pad itself clear of the status-bar inset");
+  }
+  if (!(parseInt(stickyBar.style.zIndex, 10) > 0)) {
+    throw new Error("the sticky clock needs a z-index or movement cards will scroll over it");
+  }
+  const barText = (stickyBar.textContent || "");
+  if (!barText.includes("pause") || !barText.includes("start cardio")) {
+    throw new Error("pause and start cardio must stay with the pinned clock, not scroll away from it");
+  }
+  // Exactly one clock in the whole session — a pinned bar plus a header copy
+  // could show different times.
+  const clocks = Array.from(window.document.querySelectorAll("#root *")).filter(
+    (el) => el.children.length === 0 && /^\d+:\d\d$/.test((el.textContent || "").trim()),
+  );
+  if (clocks.length !== 1) {
+    throw new Error(`expected exactly one elapsed clock, found ${clocks.length}`);
+  }
+  console.log("PASS: the clock is pinned at top:0 with its controls, and there is exactly one of it");
 
   click(window, byText(window, "button", "pause"));
   await sleep(window, 40);

@@ -276,6 +276,146 @@ async function checkCeilingDowngrade() {
   window.close();
 }
 
+// ONE progression engine, not two (Dec 6 2026 review).
+//
+// The app used to carry a second, much older progression heuristic inside
+// `getMovementPR` — an all-time count of sessions hitting >=10 reps at the
+// max weight at RPE <=8, threshold 2, no window and no recency — and rendered
+// its verdict ("ready to test next weight (N sessions)") in two places: the
+// Block tab AND the in-session movement card, directly above the chips it
+// contradicted. Measured against the committed log it disagreed with
+// `suggestChip` on 10 of the 17 trained movements: it told DB Row to test
+// past the rack's 50 lb ceiling, called Lateral Raise ready after 17 sessions
+// parked at 15, and sat beside Leg Press's own "do NOT add weight" prose.
+//
+// What is pinned here is the INVARIANT, not any movement's current call: no
+// rendered progression line may advertise a weight increase that `suggestChip`
+// does not actually suggest. The owner training will change which movements
+// are which; it must never reintroduce a second opinion.
+async function checkOneProgressionEngine() {
+  const { window, errors } = await mount(null);
+  if (errors.length) throw new Error("jsdom errors on mount: " + errors.join("; "));
+  const hist = JSON.parse(fs.readFileSync(path.join(repoRoot, "sessions.json"), "utf8"));
+
+  // The rival engine's verdict fields are gone from the factual PR read.
+  const pr = window.getMovementPR(hist, "DB Row");
+  if (!pr || !(pr.weight > 0)) throw new Error("getMovementPR should still report the best lift");
+  if ("status" in pr || "statusColor" in pr || "consistentSessions" in pr) {
+    throw new Error("getMovementPR must not return a progression verdict — that is suggestChip's job");
+  }
+
+  // Walk every default movement and compare the rendered outlook with the
+  // chip engine's own downgraded call. BLOCK is a module-level const, so it
+  // is not on window — parse the authored defaults out of the source, the
+  // same way the other authored-data checks do.
+  const src = fs.readFileSync(path.join(repoRoot, "src/app.jsx"), "utf8");
+  const rack = [5, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50];
+  const byType = ["legs", "push", "pull"].map((type) => {
+    const block = src.match(new RegExp(`\\b${type}: \\{[\\s\\S]*?movements: \\[([\\s\\S]*?)\\n      \\]`));
+    return [...block[1].matchAll(/\{([^}]*)\}/g)].map((m) => {
+      const body = m[1];
+      const mov = { name: /name: "([^"]+)"/.exec(body)[1] };
+      const reps = /\breps: (\d+)/.exec(body);
+      mov.reps = reps ? Number(reps[1]) : 10;
+      const inc = /\bincrement: (\d+)/.exec(body);
+      if (inc) mov.increment = Number(inc[1]);
+      if (/steps: DUMBBELL_STEPS/.test(body)) mov.steps = rack;
+      if (/single: true/.test(body)) mov.single = true;
+      const cur = /\bcurrent: "([^"]*)"/.exec(body);
+      mov.current = cur ? cur[1] : "";
+      return mov;
+    });
+  });
+  let checked = 0;
+  let sawUp = 0;
+  byType.forEach((movs) => {
+    movs.forEach((mov, i) => {
+      const outlook = window.movementOutlook(hist, mov, { position: i, total: movs.length });
+      if (!outlook) return;
+      checked++;
+      let call = window.suggestChip(hist, mov.name, mov.reps);
+      call = window.applyPositionalDowngrade(call, i, movs.length);
+      call = window.applyCeilingDowngrade(call, mov, window.deriveCurrentWeight(hist, mov));
+      if (outlook.call !== call) {
+        throw new Error(`${mov.name}: outlook says ${outlook.call}, suggestChip says ${call}`);
+      }
+      if (call !== "up" && /ready to test/.test(outlook.label)) {
+        throw new Error(`${mov.name}: suggests ${call} but the line reads "${outlook.label}"`);
+      }
+      if (call === "up") {
+        sawUp++;
+        // An advertised increase must be a real step, never a no-op at the
+        // ceiling — the exact case DB Row was getting wrong.
+        if (!(window.stepWeight(mov, outlook.hold, 1) > outlook.hold)) {
+          throw new Error(`${mov.name} advertises an increase with nothing heavier on the rack`);
+        }
+      }
+      // The weight quoted is the derived baseline, never BLOCK.current.
+      if (outlook.hold !== window.deriveCurrentWeight(hist, mov)) {
+        throw new Error(`${mov.name}: outlook quotes a weight the engine did not derive`);
+      }
+    });
+  });
+  if (checked < 15) throw new Error(`expected to check the 17 defaults, only reached ${checked}`);
+  if (sawUp === 0) throw new Error("no movement is advertised as ready — the read has gone silent");
+  if (sawUp === checked) throw new Error("every movement is advertised as ready — the guards are not applied");
+
+  // Tripwire against reintroduction. `consistentSessions` was the retired
+  // engine's own counter and appears nowhere else — grepping the shipped
+  // build for it catches a second opinion coming back, without matching the
+  // comment in `getMovementPR` that documents why it left.
+  const shipped = fs.readFileSync(indexPath, "utf8");
+  if (/consistentSessions/.test(shipped)) {
+    throw new Error("the retired all-time progression heuristic is back in the build");
+  }
+  console.log(`PASS: one progression engine — ${checked} defaults agree with suggestChip, ${sawUp} advertised ready`);
+  window.close();
+}
+
+// A collapsed movement card used to print BLOCK.current on its face: a
+// hand-authored string that goes stale between coach updates. On Dec 6 2026
+// Seated Row's card read "135 lb" while its own chips offered 150 / 165 / 180.
+async function checkCardFaceShowsTheDerivedWeight() {
+  const hist = JSON.parse(fs.readFileSync(path.join(repoRoot, "sessions.json"), "utf8"));
+  const { window, errors } = await mount(hist);
+  const sleep = (ms) => new Promise((r) => window.setTimeout(r, ms));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+  const start = Array.from(window.document.querySelectorAll("button")).find(
+    (b) => b.textContent.trim() === "Pull",
+  );
+  click(start);
+  await sleep(120);
+
+  const src2 = fs.readFileSync(path.join(repoRoot, "src/app.jsx"), "utf8");
+  const row = /\{ name: "Seated Row",([^}]*)\}/.exec(src2)[1];
+  const mov = {
+    name: "Seated Row",
+    reps: Number(/\breps: (\d+)/.exec(row)[1]),
+    increment: Number(/\bincrement: (\d+)/.exec(row)[1]),
+    current: /\bcurrent: "([^"]*)"/.exec(row)[1],
+  };
+  const derived = window.deriveCurrentWeight(hist, mov);
+  const authored = String(mov.current);
+  if (!(derived > 0)) throw new Error("no derived weight for Seated Row in the committed log");
+
+  const leaves = Array.from(window.document.querySelectorAll("#root *"))
+    .filter((el) => el.children.length === 0)
+    .map((el) => (el.textContent || "").trim());
+  const face = `${derived} ${window.weightLabelFor(mov)}`;
+  if (!leaves.includes(face)) {
+    throw new Error(`expected the card face to read "${face}", rendered leaves: ${JSON.stringify(leaves.filter((t) => /lb/.test(t)))}`);
+  }
+  // Only meaningful while the two actually differ — if a future coach update
+  // syncs `current` to the derived number this check still passes, correctly.
+  if (leaves.includes(authored) && authored !== face) {
+    throw new Error(`the stale authored string "${authored}" is still on a card face`);
+  }
+  if (errors.length) throw new Error("runtime errors: " + errors.join(" | "));
+  console.log(`PASS: the card face shows the derived ${face}, not the authored "${authored}"`);
+  window.close();
+}
+
 async function main() {
   await checkRampShape();
   await checkDeriveCurrentWeightAndSetCount();
@@ -283,6 +423,8 @@ async function main() {
   await checkPositionalDowngrade();
   await checkCeilingDowngrade();
   await checkFinishPersistsTargetPickerFields();
+  await checkOneProgressionEngine();
+  await checkCardFaceShowsTheDerivedWeight();
   console.log("ALL PASS");
 }
 
