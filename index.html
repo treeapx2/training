@@ -330,8 +330,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 // see build.js) so a stale cached build is identifiable on the device
 // instead of silently running fixed-but-not-yet-deployed code.
 const BUILD_INFO = {
-  sha: "c221669",
-  builtAt: "2026-12-06T17:22:02.929Z"
+  sha: "da6d50b",
+  builtAt: "2026-12-06T17:55:47.826Z"
 };
 function formatBuildStamp() {
   const d = new Date(BUILD_INFO.builtAt);
@@ -375,6 +375,13 @@ const BLOCK = {
         sets: 5,
         target: "185×10 @ RPE 7 confirmed (10/9, 10/19, 10/25). The limiter is unracking off the hinges, not the working reps — an increase has been offered and declined four times at this weight and is now suppressed automatically. 12/3 ran 170 as a deliberate deload after a 39-day layoff."
       }, {
+        name: "RDL",
+        current: "20 lb/hand",
+        steps: DUMBBELL_STEPS,
+        reps: 10,
+        sets: 4,
+        target: "Reintroduced 12/6/2026 as the program's only hip hinge — the posterior chain was otherwise covered by Leg Curl alone. Ran 20×10×3 @ RPE 5-6 through March and April, peaking at 25 (3/23); restart at 20 and rebuild. Placed second so it runs fresh and splits the two quad movements. Low-back and knee flags apply."
+      }, {
         name: "Leg Extension",
         current: "165 lb",
         increment: 15,
@@ -402,7 +409,7 @@ const BLOCK = {
         increment: 5,
         reps: 15,
         sets: 4,
-        target: "Rep target is 15, and 45×15 @ RPE 6 (12/3) is the qualifying set. 10/19 and 10/25 ran 50×10 — heavier but short of the 15-rep floor, so the baseline stays 45. Worth settling whether this is a 15-rep or a 10-rep movement."
+        target: "15 reps confirmed as the target (owner, 12/6/2026). 45×15 @ RPE 6 (12/3) is the qualifying set; 10/19 and 10/25 ran 50×10, heavier but short of the 15-rep floor, so the baseline stays 45 until 50 goes for 15."
       }]
     },
     push: {
@@ -775,7 +782,13 @@ function buildOrderedMovements(type, groupOrder, blockMovements) {
 // machine+machine pairs ("no supersets with machines out of respect for the
 // gym goers"), and Shoulder Press <-> Lateral Raise remains the one
 // machine-inclusive pair the owner explicitly endorsed.
-const SUPERSET_PAIRS = [["Shoulder Press", "Lateral Raise"], ["Cable Curl", "Hammer Curl"], ["Goblet Squat", "Calf Raise"]];
+// Pull carries TWO pre-seeded pairs as of Dec 6 2026. The design had been
+// exactly one per session type, but the owner hand-links DB Row + Reverse Fly
+// in 5 of the last 8 pull sessions, so pre-seeding it just saves the tap they
+// were taking anyway. They are deliberately NOT weight-matched -- three rack
+// steps apart, so `stepDistance` keeps shared weight off by default (see
+// "Supersets" -> shared weight).
+const SUPERSET_PAIRS = [["Shoulder Press", "Lateral Raise"], ["Cable Curl", "Hammer Curl"], ["DB Row", "Reverse Fly"], ["Goblet Squat", "Calf Raise"]];
 // Moves the second movement of each known pair to sit immediately after the
 // first (a superset renders as one combined card, which requires the two
 // movements to be adjacent in sessionMovements) and assigns both a shared
@@ -854,12 +867,6 @@ const OPTIONAL_MOVEMENTS = [{
   steps: DUMBBELL_STEPS,
   reps: 10,
   target: NO_COACH_TARGET + " Max 70 per hand, last logged May 15 2026 \u2014 above the current rack's 50 lb ceiling, so the chips snap to 50. Distinct from the machine Shoulder Press by design; do not merge."
-}, {
-  name: "RDL",
-  current: "25 lb",
-  steps: DUMBBELL_STEPS,
-  reps: 10,
-  target: NO_COACH_TARGET + " Max 25, last logged Apr 24 2026. Hinge \u2014 low-back and knee flags apply."
 }, {
   name: "Glute Bridge",
   current: "35 lb",

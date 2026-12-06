@@ -111,9 +111,17 @@ async function checkDefaultsVersusOptionalAdds() {
   const defaults = library.filter((m) => m._source === "default").map((m) => m.name);
   const optional = library.filter((m) => m._source === "optional").map((m) => m.name);
 
-  // Phase 3's session lists: 17 movements across the three types.
-  if (defaults.length !== 17) {
-    throw new Error(`expected 17 session-default movements, got ${defaults.length}: ${JSON.stringify(defaults)}`);
+  // Phase 3's session lists, plus RDL, which moved from OPTIONAL_MOVEMENTS
+  // into the Legs defaults on Dec 6 2026 (the program's only hip hinge).
+  // It must appear exactly once across the two sources, not in both.
+  if (defaults.length !== 18) {
+    throw new Error(`expected 18 session-default movements, got ${defaults.length}: ${JSON.stringify(defaults)}`);
+  }
+  if (!defaults.includes("RDL")) {
+    throw new Error("RDL should be a Legs default, not an optional add");
+  }
+  if (optional.includes("RDL")) {
+    throw new Error("RDL is defined twice — it must be a default OR an optional add, not both");
   }
   if (!defaults.includes("DB Bench Press")) {
     throw new Error("DB Bench Press should be a session default (the chest slot) as of Phase 3");
@@ -121,10 +129,12 @@ async function checkDefaultsVersusOptionalAdds() {
   if (defaults.includes("Chest Press") || defaults.includes("Zottman Curl")) {
     throw new Error("Chest Press and Zottman Curl should no longer be session defaults");
   }
-  ["Chest Press", "Zottman Curl", "OHE", "Shoulder Press (DB)", "RDL", "Glute Bridge", "Incline DB Press", "Flat DB Press", "Floor Press", "Rows"].forEach((n) => {
+  // RDL is deliberately absent here — it is a Legs default now, asserted
+  // above. A movement must have exactly one definition; two would drift.
+  ["Chest Press", "Zottman Curl", "OHE", "Shoulder Press (DB)", "Glute Bridge", "Incline DB Press", "Flat DB Press", "Floor Press", "Rows"].forEach((n) => {
     if (!optional.includes(n)) throw new Error(`expected ${n} to be available as an optional add`);
   });
-  console.log(`PASS: 17 session defaults + ${optional.length} optional adds, with Chest Press and Zottman Curl reachable as adds`);
+  console.log(`PASS: ${defaults.length} session defaults + ${optional.length} optional adds, with Chest Press and Zottman Curl reachable as adds`);
   if (errors.length) throw new Error("jsdom errors: " + errors.join("; "));
   window.close();
 }

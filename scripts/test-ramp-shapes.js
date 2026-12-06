@@ -172,7 +172,7 @@ async function checkTheFourTabulatedPatterns() {
 // against whatever the UI happens to render — a set count that drifts here is
 // a programming change, not a rendering bug.
 const EXPECTED_SETS = {
-  legs: [["Leg Press", 5], ["Leg Extension", 5], ["Leg Curl", 4], ["Goblet Squat", 4], ["Calf Raise", 4]],
+  legs: [["Leg Press", 5], ["RDL", 4], ["Leg Extension", 5], ["Leg Curl", 4], ["Goblet Squat", 4], ["Calf Raise", 4]],
   push: [["DB Bench Press", 5], ["Skull Crusher", 4], ["Pec Fly", 4], ["Rope Pushdown", 4], ["Shoulder Press", 4], ["Lateral Raise", 4]],
   pull: [["Seated Row", 5], ["Lat Pulldown", 4], ["Cable Curl", 4], ["Hammer Curl", 4], ["DB Row", 4], ["Reverse Fly", 4]],
 };
@@ -234,9 +234,12 @@ function checkAuthoredSetCounts() {
     Object.entries(EXPECTED_SETS).map(([t, rows]) => [t, rows.reduce((a, [, n]) => a + n, 0)]),
   );
   if (totals.push !== 25) throw new Error(`Push should total 25 sets (the measured 43-minute session), got ${totals.push}`);
-  if (totals.legs !== 22) throw new Error(`Legs should total 22 sets, got ${totals.legs}`);
+  // 26 since RDL joined at 4 sets (Dec 6 2026) — Legs had the most headroom
+  // against the 45-minute lifting budget, averaging 37 minutes over its last
+  // three sessions against Push's 48.
+  if (totals.legs !== 26) throw new Error(`Legs should total 26 sets, got ${totals.legs}`);
   if (totals.pull !== 25) throw new Error(`Pull should total 25 sets, got ${totals.pull}`);
-  console.log("PASS: session set totals are 22 legs / 25 push / 25 pull");
+  console.log("PASS: session set totals are 26 legs / 25 push / 25 pull");
 }
 
 async function checkSetCountFallbackAndLiveRamp() {

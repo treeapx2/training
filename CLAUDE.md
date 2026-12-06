@@ -158,12 +158,15 @@ subprocess:
   an increase the engine does not suggest, and a `consistentSessions` grep
   guards against the retired heuristic returning), and a card face showing the
   derived weight rather than `BLOCK.current`, see **Target picker**.
-- **#8** `scripts/test-superset.js` — the three revised pre-seeded pairs,
+- **#8** `scripts/test-superset.js` — all four pre-seeded pairs (two of them
+  on Pull),
   per-movement chips, link/unlink, and a pair carrying a group chip, a
   position range and reorder arrows that move both members as one block
   without splitting the card, see **Supersets**.
 - **#9** `scripts/test-skip.js` — skip/un-skip, persistence, coach
-  summary/handoff, see **Skip**.
+  summary/handoff, see **Skip**. Its fixtures are Lat Pulldown and Seated Row
+  because a movement inside a pre-seeded pair has no skip button of its own;
+  it used DB Row until DB Row joined one on Dec 6 2026.
 - **#10** `scripts/test-cardio-default.js` — Stairmaster default without
   breaking the "omitted when empty" contract, see **Cardio finisher
   fields**.
@@ -302,8 +305,9 @@ BLOCK = {
   replaced the old `buildPlannedSets`/`buildPlannedSetsBase` wrapper pair
   entirely, not just its `workSets` handling.
 - **Session architecture** (CHANGES.md Sep 8 2026, Phase 3; movement ORDER
-  revised Dec 6 2026). Three muscle groups per session, two movements each,
-  exactly one pre-seeded superset. Membership is unchanged; the order is not.
+  revised Dec 6 2026, RDL and a second pull pair added the same day). Three
+  muscle groups per session, two movements each — plus the hip hinge on Legs,
+  which makes it seven.
 
   **Muscle groups are DISPERSED, not blocked** — owner-directed, Dec 6 2026:
   *"I'd rather be able to max out on two exercises than always feel the
@@ -315,8 +319,8 @@ BLOCK = {
   | | Order |
   |---|---|
   | Push | DB Bench Press · Skull Crusher · Pec Fly · Rope Pushdown · Shoulder Press ⇄ Lateral Raise |
-  | Pull | Seated Row · Lat Pulldown · Cable Curl ⇄ Hammer Curl · DB Row · Reverse Fly |
-  | Legs | Leg Press · Leg Extension · Leg Curl · Goblet Squat ⇄ Calf Raise |
+  | Pull | Seated Row · Lat Pulldown · Cable Curl ⇄ Hammer Curl · DB Row ⇄ Reverse Fly |
+  | Legs | Leg Press · **RDL** · Leg Extension · Leg Curl · Goblet Squat ⇄ Calf Raise |
 
   Push alternates chest and triceps, and lands Pec Fly — a chest isolation
   that barely loads the triceps — between Skull Crusher and Rope Pushdown, so
@@ -335,6 +339,32 @@ BLOCK = {
   A, wherever A is), so nothing in the superset machinery needed changing —
   but check #8 asserted "the final slots" and now derives the expected
   position from the authored list instead.
+
+  **RDL is back, as the program's only hip hinge** (owner-directed, Dec 6
+  2026 — *"add RDLs"*). It ran `20×10×3` @ RPE 5-6 through March and April,
+  peaking at 25 on Mar 23, then fell out of the defaults; the posterior chain
+  was covered by Leg Curl alone after that, and Leg Curl's own note says it
+  gets uncomfortable by the third set regardless of load. It sits at **Legs
+  position 2**, which both gives it a fresh slot and splits Leg Press from Leg
+  Extension — so Legs is now dispersed like Push and Pull, which it was not
+  before (the Dec 6 commit message claimed otherwise; Leg Press and Leg
+  Extension were adjacent quads). It restarts at 20 rather than the 25 peak,
+  since the last logged session was eight months ago. Legs' authored set count
+  total goes 22 → 26.
+
+  **DB Row + Reverse Fly is pre-seeded now** (owner-directed, same day). The
+  owner was already hand-linking it in 5 of the last 8 pull sessions, so the
+  default matches what they do. This makes Pull the first session type with
+  **two** pre-seeded pairs, which `SUPERSET_PAIRS` and `seedSupersets` already
+  supported.
+
+  One cost, accepted: skip is not offered on a pair (see **Supersets**), and
+  DB Row and Reverse Fly are the two most-skipped movements in the log (three
+  each, all "machine in use"). Skipping either now means unlinking first. The
+  owner chose this explicitly — *"supersets dont need to be skipped - lets
+  separate them first and skip them individually"* — and the one-tap
+  substitution affordance covers the "machine in use" case without a skip at
+  all.
 
   Two consequences worth knowing. On Pull, DB Row and Reverse Fly now occupy
   the last two slots, so `applyPositionalDowngrade` applies to them and
@@ -373,10 +403,16 @@ the weight, reps and RPE actually logged with dates, and explains the engine's
 current read where it is non-obvious (a suppressed `up`, a rack ceiling, a
 superset round, a rep floor the weight does not meet). No new prescriptions
 were invented — where a decision is owed, the prose says so rather than
-guessing. Two examples of that: Calf Raise notes that it ran 50×10 twice while
-its authored rep target is 15, so the baseline stays at 45 and the 15-vs-10
-question is flagged; Leg Curl repeats the Oct 9 note that it gets
+guessing. Two examples of that: Calf Raise noted that it ran 50×10 twice
+while its authored rep target was 15, so the baseline stayed at 45 and the
+15-vs-10 question was flagged; Leg Curl repeats the Oct 9 note that it gets
 uncomfortable by the third set regardless of load.
+
+**Calf Raise stays at 15 reps** — the owner settled the flagged question the
+same day (*"calf raise should be 15"*). So the two `50×10` sessions read as
+genuinely short of target, not as a rep-range the program had drifted into,
+and the baseline correctly stays at 45 (the heaviest weight that has reached
+the floor of 13).
 
 **Supplementary movements are expected to plateau.** Lateral Raise and Reverse
 Fly have been flat at 15 lb/hand since March. The owner's call (Dec 6 2026):
@@ -663,7 +699,7 @@ movement with no authored count falls back to `DEFAULT_SET_COUNT` (5).
 
 | Session | Set counts | Total |
 |---|---|---|
-| Legs | Leg Press 5, Leg Extension 5, Leg Curl 4, Goblet Squat 4, Calf Raise 4 | 22 |
+| Legs | Leg Press 5, RDL 4, Leg Extension 5, Leg Curl 4, Goblet Squat 4, Calf Raise 4 | 26 |
 | Push | DB Bench Press 5, Pec Fly 4, Skull Crusher 4, Rope Pushdown 4, Shoulder Press 4, Lateral Raise 4 | 25 |
 | Pull | Seated Row 5, Lat Pulldown 4, DB Row 4, Reverse Fly 4, Cable Curl 4, Hammer Curl 4 | 25 |
 
@@ -950,9 +986,10 @@ a `supersetId` string shared by two adjacent movements in
 `sessionMovements`. The flat list and `order` semantics are unchanged; the
 two paired movements each still keep their own sets/weight/chips/note.
 
-**Pre-seeded pairs** (`SUPERSET_PAIRS` near `BLOCK`): **exactly one per
-session type, always in the final two slots** — Shoulder Press+Lateral Raise
-(Push), Cable Curl+Hammer Curl (Pull), Goblet Squat+Calf Raise (Legs).
+**Pre-seeded pairs** (`SUPERSET_PAIRS` near `BLOCK`): four pairs — Shoulder
+Press+Lateral Raise (Push), Cable Curl+Hammer Curl **and** DB Row+Reverse Fly
+(Pull), Goblet Squat+Calf Raise (Legs). **Pull carries two**, as of Dec 6
+2026, and a pair is no longer always last.
 
 Revised to this shape Sep 8 2026 (CHANGES.md Phase 3): the superset is now
 the session's third muscle group, placed last by design so that group gets
@@ -1074,8 +1111,9 @@ phase covered. The "unavailable" action (see **Target picker** →
 `SupersetRow`, independent for each side of the pair.
 
 Verified with `scripts/test-superset.js` (validation bar check #8, also
-`npm run test:superset`): exactly one pre-seeded pair per session type
-renders as a combined card and sits in the session's final slots, each
+`npm run test:superset`): every pre-seeded pair for each session type (one on
+Push and Legs, **two** on Pull) renders as a combined card, at the position
+the authored list puts it rather than at a hardcoded "last two slots", each
 movement's own chips work (including the `steps`-based Lateral Raise) and
 `finish()`
 persists the matching `supersetId`, unlinking breaks the pair and keeps
@@ -1301,10 +1339,14 @@ because it wasn't selectable.
 `sessions.json` holds **28** distinct movement names. `getMovementLibrary()`
 merges three sources, first definition per name winning:
 
-1. `BLOCK.sessions[*].movements` — the 17 Phase 3 session defaults.
-2. `OPTIONAL_MOVEMENTS` — the other 11: Chest Press (the chest slot's
-   selectable alternate), Zottman Curl, OHE, Shoulder Press (DB), RDL, Glute
+1. `BLOCK.sessions[*].movements` — the 18 session defaults (17 until RDL
+   rejoined on Dec 6 2026).
+2. `OPTIONAL_MOVEMENTS` — the other 10: Chest Press (the chest slot's
+   selectable alternate), Zottman Curl, OHE, Shoulder Press (DB), Glute
    Bridge, Incline DB Press, Flat DB Press, Floor Press, Rows, Dumbbell Curl.
+   A movement promoted into the defaults is **removed** from here — one
+   definition per name, since `getMovementLibrary` is first-definition-wins
+   and two copies would drift.
 3. `loadCustomMovements()` — anything the owner defined in-app, persisted
    under `at_custom_movements_v1`.
 
@@ -1368,8 +1410,8 @@ merging would rewrite history.
 They stay distinct and `test-movement-library.js` pins it; consolidation is
 the owner's call.
 
-**Scope boundary:** the nine never-before-configured adds carry no invented
-prescription — their `target` says outright that no coach target is authored
+**Scope boundary:** the eight remaining never-before-configured adds carry no
+invented prescription — their `target` says outright that no coach target is authored
 and repeats only facts already in the log, and `reps: 10` is the program's
 usual placeholder. Same for DB Bench Press's `current: "35 lb"`, which is
 quoted from the owner's own Sep 5 note. Shoulder Press (DB) was logged at 70
@@ -2093,7 +2135,7 @@ Pec Fly, which confirms it was never one movement.
 
 **Still open:**
 
-- The nine optional adds other than DB Bench Press have no coach-authored
+- The optional adds other than DB Bench Press and RDL have no coach-authored
   `target`; they say so in place of one, and stay that way until one gets
   used. Shoulder Press (DB)'s 70 lb log is above the current rack's 50 lb
   ceiling, so its chips snap to 50.
@@ -2168,6 +2210,20 @@ Pec Fly, which confirms it was never one movement.
 58. **All 17 `current`/`target` strings re-authored** from the log, on the
     owner's instruction — they were ~3 months stale and newly visible on card
     faces. See **Authored content, refreshed Dec 6 2026**.
+
+59. **RDL reintroduced** as the program's only hip hinge, at Legs position 2,
+    owner-directed. Restarts at 20 lb/hand against a Mar 23 peak of 25.
+    Promoted out of `OPTIONAL_MOVEMENTS` rather than duplicated, so the
+    library keeps one definition per name. Legs' set-count total 22 → 26, and
+    Legs is dispersed now rather than opening with two adjacent quad
+    movements. See **Data model** → "Session architecture".
+60. **DB Row + Reverse Fly pre-seeded**, owner-directed — the owner was
+    hand-linking it in 5 of the last 8 pull sessions. Pull is the first
+    session type with two pre-seeded pairs; `SUPERSET_PAIRS` and
+    `seedSupersets` already supported that, but checks #8, #9 and #13 all
+    assumed one pair per type and a standalone DB Row. See **Supersets**.
+61. **Calf Raise confirmed at 15 reps**, settling the question the Dec 6
+    re-authoring flagged. No code change; the prose no longer asks.
 
 Add new items here as they come up.
 

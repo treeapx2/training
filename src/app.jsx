@@ -55,10 +55,11 @@ const BLOCK = {
       rest: "opener 150s \u00b7 movement 2 120s \u00b7 movements 3\u20134 90s \u00b7 superset 60s after each pair \u00b7 60s between sets at the established weight",
       movements: [
         { name: "Leg Press", current: "185 lb", increment: 15, reps: 10, sets: 5, target: "185×10 @ RPE 7 confirmed (10/9, 10/19, 10/25). The limiter is unracking off the hinges, not the working reps — an increase has been offered and declined four times at this weight and is now suppressed automatically. 12/3 ran 170 as a deliberate deload after a 39-day layoff." },
+        { name: "RDL", current: "20 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "Reintroduced 12/6/2026 as the program's only hip hinge — the posterior chain was otherwise covered by Leg Curl alone. Ran 20×10×3 @ RPE 5-6 through March and April, peaking at 25 (3/23); restart at 20 and rebuild. Placed second so it runs fresh and splits the two quad movements. Low-back and knee flags apply." },
         { name: "Leg Extension", current: "165 lb", increment: 15, reps: 10, sets: 5, target: "165×10 @ RPE 7 across 10/9, 10/19 and 10/25. 12/3 ran 150 easing back in." },
         { name: "Leg Curl", current: "105 lb", increment: 15, reps: 10, sets: 4, target: "105×8-10 @ RPE 7 (10/9, 10/25). The 10/9 note reads that it gets uncomfortable by the end of the third set no matter the weight, so the limiter here may be set count rather than load." },
         { name: "Goblet Squat", current: "50 lb", steps: DUMBBELL_STEPS, single: true, reps: 10, sets: 4, target: "50×10 @ RPE 6 across three sessions, all inside the Calf Raise superset. 50 is the top of the rack, so no increase is offered." },
-        { name: "Calf Raise", current: "45 lb", increment: 5, reps: 15, sets: 4, target: "Rep target is 15, and 45×15 @ RPE 6 (12/3) is the qualifying set. 10/19 and 10/25 ran 50×10 — heavier but short of the 15-rep floor, so the baseline stays 45. Worth settling whether this is a 15-rep or a 10-rep movement." }
+        { name: "Calf Raise", current: "45 lb", increment: 5, reps: 15, sets: 4, target: "15 reps confirmed as the target (owner, 12/6/2026). 45×15 @ RPE 6 (12/3) is the qualifying set; 10/19 and 10/25 ran 50×10, heavier but short of the 15-rep floor, so the baseline stays 45 until 50 goes for 15." },
       ]
     },
     push: {
@@ -409,9 +410,16 @@ function buildOrderedMovements(type, groupOrder, blockMovements) {
 // machine+machine pairs ("no supersets with machines out of respect for the
 // gym goers"), and Shoulder Press <-> Lateral Raise remains the one
 // machine-inclusive pair the owner explicitly endorsed.
+// Pull carries TWO pre-seeded pairs as of Dec 6 2026. The design had been
+// exactly one per session type, but the owner hand-links DB Row + Reverse Fly
+// in 5 of the last 8 pull sessions, so pre-seeding it just saves the tap they
+// were taking anyway. They are deliberately NOT weight-matched -- three rack
+// steps apart, so `stepDistance` keeps shared weight off by default (see
+// "Supersets" -> shared weight).
 const SUPERSET_PAIRS = [
   ["Shoulder Press", "Lateral Raise"],
   ["Cable Curl", "Hammer Curl"],
+  ["DB Row", "Reverse Fly"],
   ["Goblet Squat", "Calf Raise"],
 ];
 // Moves the second movement of each known pair to sit immediately after the
@@ -469,7 +477,6 @@ const OPTIONAL_MOVEMENTS = [
   { name: "Zottman Curl", current: "20 lb", steps: DUMBBELL_STEPS, reps: 10, target: "Chase 10 reps @ 20 (stuck at 6) \u2014 slow eccentric. Dropped from the Pull defaults Sep 8 2026 (skipped three of the last four Pull sessions: time, time, \"biceps crushed from superset\"); still available as an optional add." },
   { name: "OHE", current: "20 lb", steps: DUMBBELL_STEPS, single: true, reps: 10, target: NO_COACH_TARGET + " Overhead extension; max 20, last logged May 2026." },
   { name: "Shoulder Press (DB)", current: "70 lb", steps: DUMBBELL_STEPS, reps: 10, target: NO_COACH_TARGET + " Max 70 per hand, last logged May 15 2026 \u2014 above the current rack's 50 lb ceiling, so the chips snap to 50. Distinct from the machine Shoulder Press by design; do not merge." },
-  { name: "RDL", current: "25 lb", steps: DUMBBELL_STEPS, reps: 10, target: NO_COACH_TARGET + " Max 25, last logged Apr 24 2026. Hinge \u2014 low-back and knee flags apply." },
   { name: "Glute Bridge", current: "35 lb", steps: DUMBBELL_STEPS, single: true, reps: 10, target: NO_COACH_TARGET + " Max 35, last logged Apr 24 2026." },
   { name: "Incline DB Press", current: "40 lb", steps: DUMBBELL_STEPS, reps: 10, target: NO_COACH_TARGET + " Max 40, last logged Mar 29 2026." },
   { name: "Flat DB Press", current: "45 lb", steps: DUMBBELL_STEPS, reps: 10, target: NO_COACH_TARGET + " Max 45, last logged Mar 29 2026. Distinct from DB Bench Press by design; do not merge." },

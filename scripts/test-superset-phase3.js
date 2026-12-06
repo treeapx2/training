@@ -63,13 +63,15 @@ async function checkFreeWeightPairSharesOneWeight() {
   click(window, byText(window, "button", "Pull"));
   await sleep(window, 40);
 
-  // DB Row and Reverse Fly are adjacent, both dumbbell movements, and
-  // neither is pre-seeded into a pair — link them manually.
-  const linkBtn = byText(window, "button", "⛓ link with Reverse Fly");
-  if (!linkBtn) throw new Error("expected a manual link affordance between DB Row and Reverse Fly");
-  click(window, linkBtn);
-  await sleep(window, 40);
-
+  // DB Row and Reverse Fly are adjacent and both dumbbell movements. They
+  // were linked manually here until Dec 6 2026, when the pair was pre-seeded
+  // (the owner was hand-linking it in 5 of the last 8 pull sessions) — so the
+  // card is already on screen and there is no link affordance to tap. What
+  // the pre-seed does NOT change is the thing this check exists for: a pair
+  // three rack steps apart must not start with shared weight.
+  if (byText(window, "button", "⛓ link with Reverse Fly")) {
+    throw new Error("DB Row + Reverse Fly is pre-seeded now — it should not offer a manual link");
+  }
   const header = clickableWithText(window, "SUPERSET · DB Row + Reverse Flyunlink");
   if (!header) throw new Error("DB Row + Reverse Fly superset header not found");
   // Scope subsequent queries to this pair's own card -- other cards on the
@@ -134,8 +136,7 @@ async function checkUnlinkAndRelinkWeights() {
   const { window, errors } = await mount();
   click(window, byText(window, "button", "Pull"));
   await sleep(window, 40);
-  click(window, byText(window, "button", "⛓ link with Reverse Fly"));
-  await sleep(window, 40);
+  // Pre-seeded since Dec 6 2026, so the card is already there to open.
   click(window, clickableWithText(window, "SUPERSET · DB Row + Reverse Flyunlink"));
   await sleep(window, 40);
 

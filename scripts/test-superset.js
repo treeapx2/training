@@ -97,23 +97,29 @@ async function checkPreSeededPairsRenderForEveryType() {
   // not run under bicep fatigue. Position is therefore read from the
   // authored list, not assumed.
   const expected = {
-    Push: ["SUPERSET · Shoulder Press + Lateral Raiseunlink", "push", ["Shoulder Press", "Lateral Raise"]],
-    Pull: ["SUPERSET · Cable Curl + Hammer Curlunlink", "pull", ["Cable Curl", "Hammer Curl"]],
-    Legs: ["SUPERSET · Goblet Squat + Calf Raiseunlink", "legs", ["Goblet Squat", "Calf Raise"]],
+    Push: [["Shoulder Press", "Lateral Raise"]],
+    // Pull carries two since Dec 6 2026 — DB Row + Reverse Fly was being
+    // hand-linked in 5 of the last 8 pull sessions, so it is pre-seeded now.
+    Pull: [["Cable Curl", "Hammer Curl"], ["DB Row", "Reverse Fly"]],
+    Legs: [["Goblet Squat", "Calf Raise"]],
   };
-  for (const [typeLabel, [header, type, pairNames]] of Object.entries(expected)) {
+  const TYPE_KEY = { Push: "push", Pull: "pull", Legs: "legs" };
+  for (const [typeLabel, pairs] of Object.entries(expected)) {
+    const type = TYPE_KEY[typeLabel];
     click(window, byText(window, "button", typeLabel));
     await sleep(window, 40);
-    if (!clickableWithText(window, header)) {
-      throw new Error(`expected pre-seeded superset header not found for ${typeLabel}: "${header}"`);
-    }
-    // Exactly one — no other pair may be pre-seeded.
+    pairs.forEach(([a, b]) => {
+      if (!clickableWithText(window, `SUPERSET · ${a} + ${b}unlink`)) {
+        throw new Error(`expected pre-seeded superset header not found for ${typeLabel}: "${a} + ${b}"`);
+      }
+    });
+    // Exactly the declared pairs render — no more, no fewer.
     const supersetHeaders = Array.from(window.document.querySelectorAll("div")).filter((d) =>
       d.textContent.trim().startsWith("SUPERSET ·"),
     );
     const distinct = new Set(supersetHeaders.map((d) => d.textContent.trim().split("unlink")[0]));
-    if (distinct.size !== 1) {
-      throw new Error(`expected exactly one pre-seeded pair on ${typeLabel}, got ${distinct.size}: ${JSON.stringify([...distinct])}`);
+    if (distinct.size !== pairs.length) {
+      throw new Error(`expected ${pairs.length} pre-seeded pair(s) on ${typeLabel}, got ${distinct.size}: ${JSON.stringify([...distinct])}`);
     }
     // ...and it must sit exactly where the authored list puts it. This used
     // to assert "the final slots", which was true of all three types until
@@ -123,21 +129,23 @@ async function checkPreSeededPairsRenderForEveryType() {
     // with the two members adjacent — so derive the expectation from the
     // source rather than pinning a slot.
     const declared = [...srcMovements(type).matchAll(/name: "([^"]+)"/g)].map((m) => m[1]);
-    const firstOfPair = declared.findIndex((n) => n === pairNames[0]);
-    if (firstOfPair === -1) throw new Error(`${pairNames[0]} is not in the declared ${typeLabel} list`);
-    const expectedRange = `#${firstOfPair + 1}\u2013${firstOfPair + 2}`;
     const ranges = Array.from(window.document.querySelectorAll("span"))
       .map((x) => x.textContent.trim())
       .filter((t) => /^#\d+\u2013\d+$/.test(t));
-    if (!ranges.includes(expectedRange)) {
-      throw new Error(
-        `expected the ${typeLabel} pair at ${expectedRange}, rendered ranges: ${JSON.stringify(ranges)}`,
-      );
-    }
-    // The two members are adjacent, which is what makes the combined card
-    // render at all — a single movement never claims a range.
-    if (ranges.length !== 1) {
-      throw new Error(`expected exactly one position range on ${typeLabel}, got ${JSON.stringify(ranges)}`);
+    pairs.forEach(([a]) => {
+      const firstOfPair = declared.findIndex((n) => n === a);
+      if (firstOfPair === -1) throw new Error(`${a} is not in the declared ${typeLabel} list`);
+      const expectedRange = `#${firstOfPair + 1}\u2013${firstOfPair + 2}`;
+      if (!ranges.includes(expectedRange)) {
+        throw new Error(
+          `expected the ${typeLabel} ${a} pair at ${expectedRange}, rendered ranges: ${JSON.stringify(ranges)}`,
+        );
+      }
+    });
+    // One range per pair — the two members are adjacent, which is what makes
+    // the combined card render at all; a single movement never claims a range.
+    if (ranges.length !== pairs.length) {
+      throw new Error(`expected ${pairs.length} position range(s) on ${typeLabel}, got ${JSON.stringify(ranges)}`);
     }
     // Cancel back out to the type-selection screen for the next type.
     const cancelBtn = byText(window, "button", "cancel");
@@ -147,7 +155,7 @@ async function checkPreSeededPairsRenderForEveryType() {
     }
   }
   if (errors.length) throw new Error("jsdom errors: " + errors.join("; "));
-  console.log("PASS: exactly one pre-seeded pair per session type renders as a combined card, at its declared position");
+  console.log("PASS: every pre-seeded pair renders as a combined card at its declared position, and no others");
   window.close();
 }
 
@@ -248,17 +256,19 @@ async function checkUnlinkPreservesLoggedDataAndBreaksThePair() {
 async function checkManualLinkOfNonSeededPair() {
   const { window, errors } = await mount();
   // Legs' only pre-seeded pair is Goblet Squat + Calf Raise in the final
-  // slots, so Leg Press and Leg Extension are still unpaired and adjacent —
-  // manual linking is exercised on them.
+  // slots, so the opener and the movement after it are still unpaired and
+  // adjacent — manual linking is exercised on them. That is Leg Press + RDL
+  // since Dec 6 2026, when RDL was inserted at #2 to split the two quad
+  // movements.
   click(window, byText(window, "button", "Legs"));
   await sleep(window, 40);
 
-  const linkBtn = byText(window, "button", "⛓ link with Leg Extension");
-  if (!linkBtn) throw new Error("expected a manual link affordance between Leg Press and Leg Extension");
+  const linkBtn = byText(window, "button", "⛓ link with RDL");
+  if (!linkBtn) throw new Error("expected a manual link affordance between Leg Press and RDL");
   click(window, linkBtn);
   await sleep(window, 40);
 
-  if (!clickableWithText(window, "SUPERSET · Leg Press + Leg Extensionunlink")) {
+  if (!clickableWithText(window, "SUPERSET · Leg Press + RDLunlink")) {
     throw new Error("manually linked pair did not render as a combined card");
   }
   if (errors.length) throw new Error("jsdom errors: " + errors.join("; "));

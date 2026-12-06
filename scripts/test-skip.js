@@ -66,14 +66,19 @@ async function openMovementCard(window, name) {
 const within = (container, tag, text) =>
   Array.from(container.querySelectorAll(tag)).find((b) => b.textContent.trim() === text);
 
+// Uses Lat Pulldown rather than DB Row: DB Row became half of a pre-seeded
+// pair on Dec 6 2026, and a paired movement has no standalone header, so no
+// skip button of its own. That is the owner's stated preference ("separate
+// them first and skip them individually"), but it does mean the skip flow has
+// to be exercised on a movement that is actually standalone.
 async function checkSkipRendersCollapsedAndBlocksNormalUi() {
   const { window, errors } = await mount();
   click(window, byText(window, "button", "Pull"));
   await sleep(window, 40);
 
-  const card = await openMovementCard(window, "DB Row");
+  const card = await openMovementCard(window, "Lat Pulldown");
   const skipBtn = within(card, "button", "skip");
-  if (!skipBtn) throw new Error("no 'skip' button found within DB Row's card");
+  if (!skipBtn) throw new Error("no 'skip' button found within Lat Pulldown's card");
   click(window, skipBtn);
   await sleep(window, 40);
 
@@ -97,7 +102,7 @@ async function checkOtherReasonFreeText() {
   const { window, errors } = await mount();
   click(window, byText(window, "button", "Pull"));
   await sleep(window, 40);
-  const card = await openMovementCard(window, "Reverse Fly");
+  const card = await openMovementCard(window, "Seated Row");
   click(window, within(card, "button", "skip"));
   await sleep(window, 40);
   click(window, within(card, "button", "other"));
@@ -130,7 +135,7 @@ async function checkUnskipIsReversible() {
   const { window, errors } = await mount();
   click(window, byText(window, "button", "Pull"));
   await sleep(window, 40);
-  const card = await openMovementCard(window, "DB Row");
+  const card = await openMovementCard(window, "Lat Pulldown");
   click(window, within(card, "button", "skip"));
   await sleep(window, 40);
   click(window, within(card, "button", "pain"));
@@ -157,7 +162,7 @@ async function checkFinishPersistsSkipAndIncludesZeroSetMovement() {
   const { window, errors } = await mount();
   click(window, byText(window, "button", "Pull"));
   await sleep(window, 40);
-  const card = await openMovementCard(window, "DB Row");
+  const card = await openMovementCard(window, "Lat Pulldown");
   click(window, within(card, "button", "skip"));
   await sleep(window, 40);
   click(window, within(card, "button", "time"));
@@ -169,12 +174,12 @@ async function checkFinishPersistsSkipAndIncludesZeroSetMovement() {
 
   const stored = JSON.parse(window.localStorage.getItem("at_workout_stable") || "{}");
   const entry = stored.history[0];
-  const dbRow = entry.movements.find((m) => m.name === "DB Row");
-  console.log("Persisted DB Row:", JSON.stringify(dbRow));
-  if (!dbRow) throw new Error("a skipped movement with 0 sets must still be included in the record");
-  if (dbRow.skipped !== true) throw new Error(`expected skipped: true, got ${dbRow.skipped}`);
-  if (dbRow.skipReason !== "time") throw new Error(`expected skipReason 'time', got ${dbRow.skipReason}`);
-  if (dbRow.sets.length !== 0) throw new Error("expected zero logged sets for a skipped movement");
+  const latPulldown = entry.movements.find((m) => m.name === "Lat Pulldown");
+  console.log("Persisted Lat Pulldown:", JSON.stringify(latPulldown));
+  if (!latPulldown) throw new Error("a skipped movement with 0 sets must still be included in the record");
+  if (latPulldown.skipped !== true) throw new Error(`expected skipped: true, got ${latPulldown.skipped}`);
+  if (latPulldown.skipReason !== "time") throw new Error(`expected skipReason 'time', got ${latPulldown.skipReason}`);
+  if (latPulldown.sets.length !== 0) throw new Error("expected zero logged sets for a skipped movement");
 
   // No other, untouched movement should sneak into the record.
   const untouched = entry.movements.find((m) => m.name === "Seated Row");
@@ -188,7 +193,7 @@ async function checkCoachSummaryAndHandoffSurfaceSkips() {
   const { window, errors } = await mount();
   click(window, byText(window, "button", "Pull"));
   await sleep(window, 40);
-  const card = await openMovementCard(window, "Reverse Fly");
+  const card = await openMovementCard(window, "Seated Row");
   click(window, within(card, "button", "skip"));
   await sleep(window, 40);
   click(window, within(card, "button", "machine in use"));
@@ -205,8 +210,8 @@ async function checkCoachSummaryAndHandoffSurfaceSkips() {
   const stored = JSON.parse(window.localStorage.getItem("at_workout_stable") || "{}");
   const handoff = window.buildHandoff(stored.history);
   if (!handoff.includes("SKIP COUNTS (all-time):")) throw new Error("expected a SKIP COUNTS section in the handoff");
-  if (!handoff.includes("Reverse Fly: 1×")) throw new Error("expected Reverse Fly's skip count in the handoff");
-  if (!handoff.includes("Reverse Fly: SKIPPED — machine in use")) {
+  if (!handoff.includes("Seated Row: 1×")) throw new Error("expected Seated Row's skip count in the handoff");
+  if (!handoff.includes("Seated Row: SKIPPED — machine in use")) {
     throw new Error("expected the recent-sessions section to show the skip with its reason");
   }
   console.log("PASS: coach summary and handoff both surface the skip (with reason, and an all-time count)");

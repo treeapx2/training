@@ -507,8 +507,9 @@ async function checkRejectedUpAgainstRealHistory() {
       return mov;
     });
   });
-  if (defaults.length !== 17) {
-    throw new Error(`expected the 17 default movements, parsed ${defaults.length}`);
+  // 18 since RDL joined the Legs defaults on Dec 6 2026.
+  if (defaults.length !== 18) {
+    throw new Error(`expected the 18 default movements, parsed ${defaults.length}`);
   }
 
   // THE invariant: a suppressed movement is never starred up. Everything else
@@ -534,17 +535,17 @@ async function checkRejectedUpAgainstRealHistory() {
       }
     }
   });
-  console.log(`PASS: ${suppressed} of 17 defaults are suppressed, and none of them is starred up`);
+  console.log(`PASS: ${suppressed} of ${defaults.length} defaults are suppressed, and none of them is starred up`);
 
   // The guard must not have flattened every suggestion to hold — if it has,
   // it is suppressing rather than filtering.
   if (starredUp === 0) {
     throw new Error("no default movement is starred up at all — the guard is over-firing");
   }
-  if (starredUp === 17) {
+  if (starredUp === defaults.length) {
     throw new Error("every movement is starred up — the guard is not firing at all");
   }
-  console.log(`PASS: ${starredUp} of 17 defaults are still starred up, so the guard filters rather than silences`);
+  console.log(`PASS: ${starredUp} of ${defaults.length} defaults are still starred up, so the guard filters rather than silences`);
 
   // One real-log case pinned on FROZEN history rather than on today's call:
   // Pec Fly was starred up at 150 and held on both Oct 4 and Oct 6, then
