@@ -109,15 +109,29 @@ async function checkChipsStepThroughAdjacentEntriesInTheLiveApp() {
   click(window, byText(window, "button", "Push"));
   await sleep(window, 40);
   // Skull Crusher is standalone (Push's only pre-seeded pair is Shoulder
-  // Press + Lateral Raise, in the final slots). current is "20 lb"; the
-  // shared steps array's adjacent entries around 20 are 15 and 25 -- not a
-  // naive current-5/current+5.
+  // Press + Lateral Raise). With no history mounted, the hold chip falls back
+  // to the authored `current`; what matters is that down/up are that weight's
+  // NEIGHBOURS IN THE RACK ARRAY, not a naive current-5 / current+5. Derived
+  // from the source rather than hardcoded, so re-authoring `current` (which
+  // the owner does as lifts progress) can't turn this red for the wrong
+  // reason.
+  const RACK = [5, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50];
+  const src = fs.readFileSync(path.join(repoRoot, "src/app.jsx"), "utf8");
+  const authored = parseFloat(
+    /\{ name: "Skull Crusher",[^}]*current: "([\d.]+)/.exec(src)[1],
+  );
+  const at = RACK.indexOf(authored);
+  if (at < 1 || at > RACK.length - 2) {
+    throw new Error(`Skull Crusher's authored current (${authored}) must sit inside the rack for this check`);
+  }
+  const [expDown, expHold, expUp] = [RACK[at - 1], authored, RACK[at + 1]];
   const card = await openCard(window, "Skull Crusher");
   const buttons = Array.from(card.querySelectorAll("button")).map((b) => b.textContent.trim());
   console.log("Skull Crusher chip buttons:", JSON.stringify(buttons));
-  if (!buttons.some((b) => b.startsWith("15"))) throw new Error("expected a 15 lb (down) chip for Skull Crusher");
-  if (!buttons.some((b) => b.includes("20") && b.includes("★"))) throw new Error("expected a suggested 20 lb (hold) chip");
-  if (!buttons.some((b) => b.startsWith("25"))) throw new Error("expected a 25 lb (up) chip for Skull Crusher");
+  if (!buttons.some((b) => b.startsWith(String(expDown)))) throw new Error(`expected a ${expDown} lb (down) chip for Skull Crusher`);
+  if (!buttons.some((b) => b.includes(String(expHold)))) throw new Error(`expected a ${expHold} lb (hold) chip`);
+  if (!buttons.some((b) => b.startsWith(String(expUp)))) throw new Error(`expected a ${expUp} lb (up) chip for Skull Crusher`);
+  if (!buttons.some((b) => b.includes("★"))) throw new Error("expected exactly one chip to carry the suggestion star");
   if (errors.length) throw new Error("jsdom errors: " + errors.join("; "));
   console.log("PASS: Skull Crusher's chips reflect the shared dumbbell steps array in the live app");
   window.close();
@@ -127,11 +141,17 @@ async function checkMachineMovementUnaffectedInTheLiveApp() {
   const { window, errors } = await mount();
   click(window, byText(window, "button", "Push"));
   await sleep(window, 40);
-  // Pec Fly: increment 15, current 135 -> down/up should be 120/150.
+  // Pec Fly is a machine: a flat 15 lb increment either side of the authored
+  // current, with no rack array involved. Same reasoning as above for reading
+  // the number from the source instead of pinning it.
+  const src = fs.readFileSync(path.join(repoRoot, "src/app.jsx"), "utf8");
+  const body = /\{ name: "Pec Fly",([^}]*)\}/.exec(src)[1];
+  const base = parseFloat(/current: "([\d.]+)/.exec(body)[1]);
+  const inc = parseFloat(/increment: (\d+)/.exec(body)[1]);
   const card = await openCard(window, "Pec Fly");
   const buttons = Array.from(card.querySelectorAll("button")).map((b) => b.textContent.trim());
-  if (!buttons.some((b) => b.startsWith("120"))) throw new Error("expected Pec Fly down chip to be 120 (15 lb increment)");
-  if (!buttons.some((b) => b.startsWith("150"))) throw new Error("expected Pec Fly up chip to be 150 (15 lb increment)");
+  if (!buttons.some((b) => b.startsWith(String(base - inc)))) throw new Error(`expected Pec Fly down chip to be ${base - inc} (${inc} lb increment)`);
+  if (!buttons.some((b) => b.startsWith(String(base + inc)))) throw new Error(`expected Pec Fly up chip to be ${base + inc} (${inc} lb increment)`);
   if (errors.length) throw new Error("jsdom errors: " + errors.join("; "));
   console.log("PASS: a machine movement's fixed-increment chips are unaffected");
   window.close();

@@ -301,16 +301,50 @@ BLOCK = {
   **Target picker** → "Ramp shape". It generates two weights, never three. It
   replaced the old `buildPlannedSets`/`buildPlannedSetsBase` wrapper pair
   entirely, not just its `workSets` handling.
-- **Session architecture** (CHANGES.md Sep 8 2026, Phase 3): three muscle
-  groups per session, two movements each, exactly one superset placed last.
-  Push is DB Bench Press + Pec Fly (Chest), Skull Crusher + Rope Pushdown
-  (Triceps — reordered Sep 13 2026, see "Triceps order"), Shoulder Press ⇄
-  Lateral Raise (Shoulders); Pull is Seated Row +
-  Lat Pulldown (Back), DB Row + Reverse Fly (Upper back), Cable Curl ⇄ Hammer
-  Curl (Biceps); Legs is Leg Press + Leg Extension (Quads), Leg Curl
-  (Posterior), Goblet Squat ⇄ Calf Raise (Posterior/Calves). `MUSCLE_GROUPS`
-  carries the matching labels, plus the optional-add movements so an added
-  movement still gets a real group chip.
+- **Session architecture** (CHANGES.md Sep 8 2026, Phase 3; movement ORDER
+  revised Dec 6 2026). Three muscle groups per session, two movements each,
+  exactly one pre-seeded superset. Membership is unchanged; the order is not.
+
+  **Muscle groups are DISPERSED, not blocked** — owner-directed, Dec 6 2026:
+  *"I'd rather be able to max out on two exercises than always feel the
+  effects of the previous movement on the same muscle group in the exercise
+  following."* The lists used to run both movements of a group back to back,
+  which guaranteed the second was performed under fatigue from the first.
+  They now interleave:
+
+  | | Order |
+  |---|---|
+  | Push | DB Bench Press · Skull Crusher · Pec Fly · Rope Pushdown · Shoulder Press ⇄ Lateral Raise |
+  | Pull | Seated Row · Lat Pulldown · Cable Curl ⇄ Hammer Curl · DB Row · Reverse Fly |
+  | Legs | Leg Press · Leg Extension · Leg Curl · Goblet Squat ⇄ Calf Raise |
+
+  Push alternates chest and triceps, and lands Pec Fly — a chest isolation
+  that barely loads the triceps — between Skull Crusher and Rope Pushdown, so
+  the triceps get a real break rather than a nominal one. This keeps the Sep
+  13 "Triceps order" fix (Skull Crusher ahead of Rope Pushdown) and
+  strengthens it: Skull Crusher now runs second overall, the freshest slot any
+  non-opener gets.
+
+  Both lists match what the owner was already doing by hand. Since Oct 1 the
+  **declared push order was used in 0 of 11 sessions** and the new order in 6;
+  on Pull the biceps pair was pulled ahead of DB Row + Reverse Fly in 6 of 10.
+  Legs was already dispersed and is unchanged — 4 of 5 ran it as declared.
+
+  **A pre-seeded pair is no longer always last.** Pull's biceps pair sits at
+  #3–4. `seedSupersets` was already position-agnostic (it moves B to sit after
+  A, wherever A is), so nothing in the superset machinery needed changing —
+  but check #8 asserted "the final slots" and now derives the expected
+  position from the authored list instead.
+
+  Two consequences worth knowing. On Pull, DB Row and Reverse Fly now occupy
+  the last two slots, so `applyPositionalDowngrade` applies to them and
+  neither can be starred `up` from the declared order; DB Row is at the rack
+  ceiling and Reverse Fly is expected to plateau (see "Supplementary
+  movements", below), so this costs nothing today. And the superset ramp
+  carve-out — every set at target, no established-weight set — was justified
+  by the pair running last, when the muscle is already warm. At #3–4 the
+  biceps are still warm from Seated Row and Lat Pulldown, so the premise
+  holds, but it is now an assumption rather than a structural guarantee.
 - `BLOCK.sessions[type].movements` is the session DEFAULT list, not the whole
   movement inventory — everything ever logged is reachable through the
   **Movement library**, below. Chest Press (a selectable alternate for the
@@ -321,6 +355,37 @@ BLOCK = {
   doubling either Push or Pull, plus hockey one to two times a week on
   unpredictable days, plus one to two rest or travel days. Legs runs once a
   week; skating supplies additional lower-body load.
+
+### Authored content, refreshed Dec 6 2026
+
+`BLOCK.current` and `BLOCK.target` are authored in the training project and
+land here as data (see **Scope boundary**). They had gone roughly three months
+stale: `target` still said "TEST 150" for Seated Row and Pec Fly, both of
+which are at 165, and "TEST 45/hand" for DB Bench, which is at 50. `current`
+was as much as 30 lb under the derived baseline. That mattered more than usual
+because both strings were on screen — see **Target picker** → "One
+progression engine, not two" for the two render sites that were printing
+`current` on a card face.
+
+All 17 were rewritten **on the owner's explicit instruction**, from the
+committed log rather than from a new prescription: each `target` now states
+the weight, reps and RPE actually logged with dates, and explains the engine's
+current read where it is non-obvious (a suppressed `up`, a rack ceiling, a
+superset round, a rep floor the weight does not meet). No new prescriptions
+were invented — where a decision is owed, the prose says so rather than
+guessing. Two examples of that: Calf Raise notes that it ran 50×10 twice while
+its authored rep target is 15, so the baseline stays at 45 and the 15-vs-10
+question is flagged; Leg Curl repeats the Oct 9 note that it gets
+uncomfortable by the third set regardless of load.
+
+**Supplementary movements are expected to plateau.** Lateral Raise and Reverse
+Fly have been flat at 15 lb/hand since March. The owner's call (Dec 6 2026):
+*"raises and flys plateauing is fine — they are always used as a supplement to
+a heavier weight movement on the same muscle group."* So this is not a problem
+for the app to solve, and in particular **no rep-progression mechanism was
+built for it**. Both say so in their own `target` prose. Worth remembering
+that the next rack step for either is 20, a 33% jump — the rack simply has no
+rung there.
 
 ### Session records
 
@@ -2094,6 +2159,15 @@ Pec Fly, which confirms it was never one movement.
 56. **The clock is pinned.** It scrolled away inside the first movement. Now a
     sticky bar, safe-area padded for the installed PWA, and the only clock in
     the session. See **Session timer**.
+
+57. **Muscle groups dispersed rather than blocked**, owner-directed. Push and
+    Pull interleave now; the declared push order had been used in 0 of 11
+    sessions since Oct 1. Pull's superset is no longer last, which retired
+    check #8's "final slots" assertion in favour of the declared position.
+    See **Data model** → "Session architecture".
+58. **All 17 `current`/`target` strings re-authored** from the log, on the
+    owner's instruction — they were ~3 months stale and newly visible on card
+    faces. See **Authored content, refreshed Dec 6 2026**.
 
 Add new items here as they come up.
 

@@ -54,11 +54,11 @@ const BLOCK = {
       bg: "#EAF3DE",
       rest: "opener 150s \u00b7 movement 2 120s \u00b7 movements 3\u20134 90s \u00b7 superset 60s after each pair \u00b7 60s between sets at the established weight",
       movements: [
-        { name: "Leg Press", current: "185 lb", increment: 15, reps: 10, sets: 5, target: "HOLD 185 \u2014 do NOT add weight. The limiter is unracking off the hinges, not the working reps. Three working sets at 185 produced RPE 7 on the first (9/9), the best read in eight sessions. Use a 3-second eccentric, or check whether the carriage start height adjusts." },
-        { name: "Leg Extension", current: "165 lb", increment: 15, reps: 10, sets: 5, target: "165 confirmed (9/3, 9/9). Reps fade across three working sets \u2014 build clean 10/10/10 before 180." },
-        { name: "Leg Curl", current: "90 lb", increment: 15, reps: 10, sets: 4, target: "Consolidating at 90 after 105 dropped to 6 reps. Build clean 10s at RPE \u22647, then retest 105." },
-        { name: "Goblet Squat", current: "50 lb", steps: DUMBBELL_STEPS, single: true, reps: 10, sets: 4, target: "Confirmed \u2014 50\u00d710\u00d74 @ RPE 6-7 (9/9). Single dumbbell, total weight. TEST 55." },
-        { name: "Calf Raise", current: "45 lb", increment: 5, reps: 15, sets: 4, target: "45\u00d715\u00d74 @ RPE 6-7 confirmed (9/3). Derivation bug dropped it to 35 on 9/9 \u2014 see Phase 4. TEST 50." }
+        { name: "Leg Press", current: "185 lb", increment: 15, reps: 10, sets: 5, target: "185×10 @ RPE 7 confirmed (10/9, 10/19, 10/25). The limiter is unracking off the hinges, not the working reps — an increase has been offered and declined four times at this weight and is now suppressed automatically. 12/3 ran 170 as a deliberate deload after a 39-day layoff." },
+        { name: "Leg Extension", current: "165 lb", increment: 15, reps: 10, sets: 5, target: "165×10 @ RPE 7 across 10/9, 10/19 and 10/25. 12/3 ran 150 easing back in." },
+        { name: "Leg Curl", current: "105 lb", increment: 15, reps: 10, sets: 4, target: "105×8-10 @ RPE 7 (10/9, 10/25). The 10/9 note reads that it gets uncomfortable by the end of the third set no matter the weight, so the limiter here may be set count rather than load." },
+        { name: "Goblet Squat", current: "50 lb", steps: DUMBBELL_STEPS, single: true, reps: 10, sets: 4, target: "50×10 @ RPE 6 across three sessions, all inside the Calf Raise superset. 50 is the top of the rack, so no increase is offered." },
+        { name: "Calf Raise", current: "45 lb", increment: 5, reps: 15, sets: 4, target: "Rep target is 15, and 45×15 @ RPE 6 (12/3) is the qualifying set. 10/19 and 10/25 ran 50×10 — heavier but short of the 15-rep floor, so the baseline stays 45. Worth settling whether this is a 15-rep or a 10-rep movement." }
       ]
     },
     push: {
@@ -67,12 +67,12 @@ const BLOCK = {
       bg: "#E6F1FB",
       rest: "opener 150s \u00b7 movement 2 120s \u00b7 movements 3\u20134 90s \u00b7 superset 60s after each pair \u00b7 60s between sets at the established weight",
       movements: [
-        { name: "DB Bench Press", current: "40 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 5, target: "TEST 45/hand \u2014 40\u00d710\u00d73 @ RPE 7 clean as opener (9/8). Now the primary chest movement." },
-        { name: "Pec Fly", current: "135 lb", increment: 15, reps: 10, sets: 4, target: "Confirmed at 135 across four sessions @ RPE 7-8. TEST 150." },
-        { name: "Skull Crusher", current: "20 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "20 when run FRESH (9/8 note: \"cant do 20s after pushdowns\"). Now ordered before Rope Pushdown \u2014 build clean 10/10 at 20, then 25." },
-        { name: "Rope Pushdown", current: "42.5 lb", increment: 5, reps: 10, sets: 4, target: "Confirmed \u2014 42.5\u00d710 @ RPE 7-8 as opener (9/5, 9/8). TEST 47.5." },
-        { name: "Shoulder Press", current: "75 lb", increment: 15, reps: 10, sets: 4, target: "Back at 75 after the 60 cap \u2014 75\u00d710\u00d72 @ RPE 7 (9/8). Build clean 10s, then 90. Stop if the low back starts compensating." },
-        { name: "Lateral Raise", current: "15 lb/hand", steps: DUMBBELL_STEPS, reps: 12, sets: 4, target: "Confirmed 15 across five sessions. TEST 20." }
+        { name: "DB Bench Press", current: "50 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 5, target: "50×10 @ RPE 6-7 (11/22, 11/27). 50 is the top of the rack, so no increase is offered — progress here means reps. Opener and the primary chest movement." },
+        { name: "Skull Crusher", current: "25 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "Alternating 20 and 25: 25×8 @ RPE 7 (11/22, 12/1), 20×10 @ RPE 6 (11/16, 11/27). The 11/22 note reads \"25 is too heavy\" — 25 is there for 8, not yet for 10. Runs second, ahead of Pec Fly and the pushdowns, because it drops every time it follows them (9/8)." },
+        { name: "Pec Fly", current: "165 lb", increment: 15, reps: 10, sets: 4, target: "165×10 @ RPE 6-7 confirmed (11/22, 11/27). An increase was offered at 165 and declined twice (11/27, then 12/1 at RPE 8-9), so it is suppressed until the chip is taken or the weight moves." },
+        { name: "Rope Pushdown", current: "47.5 lb", increment: 5, reps: 10, sets: 4, target: "47.5×10 @ RPE 6-7 (11/22, 11/27). The engine suggests 52.5; 11/27 took that chip and then worked 47.5, so 52.5 has been targeted once and not yet lifted." },
+        { name: "Shoulder Press", current: "75 lb", increment: 15, reps: 10, sets: 4, target: "75×8 @ RPE 6-7 across 11/22, 11/27 and 12/1, inside the Lateral Raise superset. Reps sit at 8 rather than the 10 target, which is what holds it here." },
+        { name: "Lateral Raise", current: "15 lb/hand", steps: DUMBBELL_STEPS, reps: 12, sets: 4, target: "15×10 @ RPE 6, stable since March. Supplementary to the Shoulder Press it is paired with — a plateau here is expected, not a problem to solve. The next rack step is 20, a 33%% jump." }
       ]
     },
     pull: {
@@ -81,12 +81,12 @@ const BLOCK = {
       bg: "#EEEDFE",
       rest: "opener 150s \u00b7 movement 2 120s \u00b7 movements 3\u20134 90s \u00b7 superset 60s after each pair \u00b7 60s between sets at the established weight",
       movements: [
-        { name: "Seated Row", current: "135 lb", increment: 15, reps: 10, sets: 5, target: "TEST 150 \u2014 135\u00d710\u00d72 held at RPE 7-8 for eight sessions including position 1. Consolidated, not capped. Run it FIRST." },
-        { name: "Lat Pulldown", current: "135 lb", increment: 15, reps: 10, sets: 4, target: "TEST 150 \u2014 same plateau as Seated Row." },
-        { name: "DB Row", current: "50 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "Confirmed \u2014 50\u00d710\u00d72 @ RPE 8 (9/7). Build clean 10s then 55." },
-        { name: "Reverse Fly", current: "15 lb/hand", steps: DUMBBELL_STEPS, reps: 12, sets: 4, target: "Build clean 12s at 15 @ RPE 6, then 20." },
-        { name: "Cable Curl", current: "52.5 lb", increment: 5, reps: 10, sets: 4, target: "Confirmed \u2014 52.5\u00d710\u00d72 @ RPE 7 when run fresh (8/29). Collapses to 47.5\u00d75 late in a session; that is the superset doing its job." },
-        { name: "Hammer Curl", current: "25 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "Baseline restored to 25 (was wrongly derived at 15 from superset sessions). Rebuild to clean 10s at 25." }
+        { name: "Seated Row", current: "165 lb", increment: 15, reps: 10, sets: 5, target: "165×10 @ RPE 7 (11/30) and 165×8 @ RPE 7 (11/18) — the engine suggests 180. Run it FIRST." },
+        { name: "Lat Pulldown", current: "165 lb", increment: 15, reps: 10, sets: 4, target: "165×8 @ RPE 8 (11/18, 11/30), with 150×10 @ RPE 6 in between. Build clean 10s at 165." },
+        { name: "Cable Curl", current: "57.5 lb", increment: 5, reps: 10, sets: 4, target: "57.5×8 @ RPE 7 (11/18, 11/23), inside the Hammer Curl superset. Runs third now rather than last. Uses the thin silver bar; Dumbbell Curl is the substitute when it is taken." },
+        { name: "Hammer Curl", current: "25 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "25×10 @ RPE 6 (11/23) down to 25×4 (11/30) depending on which half of the pair it runs. Order within the pair is interchangeable — whichever goes second is the hard one." },
+        { name: "DB Row", current: "50 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "50×8 @ RPE 6-7 (10/31, 11/30). 50 is the top of the rack, so no increase is offered. Hand-linked with Reverse Fly most sessions — supersetted for time, not matched for load." },
+        { name: "Reverse Fly", current: "15 lb/hand", steps: DUMBBELL_STEPS, reps: 12, sets: 4, target: "15×10 @ RPE 6, stable. Supplementary to DB Row; a plateau here is expected. Never share weight with DB Row — they are three rack steps apart." }
       ]
     }
   }

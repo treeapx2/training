@@ -80,17 +80,28 @@ const logViaRpe = async (window, rpeInput, value) => {
   await sleep(window, 20);
 };
 
+// Reads one session type's declared movement list straight out of the source.
+// BLOCK is a const, so it is not reachable on `window`.
+function srcMovements(type) {
+  const src = fs.readFileSync(path.join(repoRoot, "src/app.jsx"), "utf8");
+  const m = src.match(new RegExp(`\\b${type}: \\{[\\s\\S]*?movements: \\[([\\s\\S]*?)\\n      \\]`));
+  if (!m) throw new Error(`could not read the ${type} movement list from source`);
+  return m[1];
+}
+
 async function checkPreSeededPairsRenderForEveryType() {
   const { window, errors } = await mount();
-  // One pair per type, always last. The superset is the session's third
-  // muscle group, placed at the end by design (CHANGES.md Sep 8 2026,
-  // Phase 3).
+  // One pair per type. The superset is the session's third muscle group
+  // (CHANGES.md Sep 8 2026, Phase 3); it is placed LAST on Push and Legs,
+  // but Pull's biceps pair moved to #3-4 on Dec 6 2026 so the back work is
+  // not run under bicep fatigue. Position is therefore read from the
+  // authored list, not assumed.
   const expected = {
-    Push: "SUPERSET · Shoulder Press + Lateral Raiseunlink",
-    Pull: "SUPERSET · Cable Curl + Hammer Curlunlink",
-    Legs: "SUPERSET · Goblet Squat + Calf Raiseunlink",
+    Push: ["SUPERSET · Shoulder Press + Lateral Raiseunlink", "push", ["Shoulder Press", "Lateral Raise"]],
+    Pull: ["SUPERSET · Cable Curl + Hammer Curlunlink", "pull", ["Cable Curl", "Hammer Curl"]],
+    Legs: ["SUPERSET · Goblet Squat + Calf Raiseunlink", "legs", ["Goblet Squat", "Calf Raise"]],
   };
-  for (const [typeLabel, header] of Object.entries(expected)) {
+  for (const [typeLabel, [header, type, pairNames]] of Object.entries(expected)) {
     click(window, byText(window, "button", typeLabel));
     await sleep(window, 40);
     if (!clickableWithText(window, header)) {
@@ -104,21 +115,29 @@ async function checkPreSeededPairsRenderForEveryType() {
     if (distinct.size !== 1) {
       throw new Error(`expected exactly one pre-seeded pair on ${typeLabel}, got ${distinct.size}: ${JSON.stringify([...distinct])}`);
     }
-    // ...and it must sit in the FINAL slots. Only standalone movements render
-    // a "#n" position label, so every one of them must appear before the
-    // superset card in document order.
-    const numbered = Array.from(window.document.querySelectorAll("span")).filter((s) =>
-      /^#\d+$/.test(s.textContent.trim()),
-    );
-    if (!numbered.length) throw new Error(`no position labels rendered on ${typeLabel}`);
-    const pairCard = supersetHeaders[supersetHeaders.length - 1];
-    const trailing = numbered.filter(
-      (s) => pairCard.compareDocumentPosition(s) & window.Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    if (trailing.length) {
+    // ...and it must sit exactly where the authored list puts it. This used
+    // to assert "the final slots", which was true of all three types until
+    // Dec 6 2026, when Pull's biceps pair moved to #3-4 so the back work is
+    // not run under bicep fatigue. The durable invariant is not that a pair
+    // is last, it is that `seedSupersets` places it at its DECLARED position
+    // with the two members adjacent — so derive the expectation from the
+    // source rather than pinning a slot.
+    const declared = [...srcMovements(type).matchAll(/name: "([^"]+)"/g)].map((m) => m[1]);
+    const firstOfPair = declared.findIndex((n) => n === pairNames[0]);
+    if (firstOfPair === -1) throw new Error(`${pairNames[0]} is not in the declared ${typeLabel} list`);
+    const expectedRange = `#${firstOfPair + 1}\u2013${firstOfPair + 2}`;
+    const ranges = Array.from(window.document.querySelectorAll("span"))
+      .map((x) => x.textContent.trim())
+      .filter((t) => /^#\d+\u2013\d+$/.test(t));
+    if (!ranges.includes(expectedRange)) {
       throw new Error(
-        `expected the pre-seeded pair to sit in the final slots on ${typeLabel}, but ${trailing.length} movement(s) render after it`,
+        `expected the ${typeLabel} pair at ${expectedRange}, rendered ranges: ${JSON.stringify(ranges)}`,
       );
+    }
+    // The two members are adjacent, which is what makes the combined card
+    // render at all — a single movement never claims a range.
+    if (ranges.length !== 1) {
+      throw new Error(`expected exactly one position range on ${typeLabel}, got ${JSON.stringify(ranges)}`);
     }
     // Cancel back out to the type-selection screen for the next type.
     const cancelBtn = byText(window, "button", "cancel");
@@ -128,7 +147,7 @@ async function checkPreSeededPairsRenderForEveryType() {
     }
   }
   if (errors.length) throw new Error("jsdom errors: " + errors.join("; "));
-  console.log("PASS: exactly one pre-seeded pair per session type renders as a combined card, in the final slots");
+  console.log("PASS: exactly one pre-seeded pair per session type renders as a combined card, at its declared position");
   window.close();
 }
 
@@ -256,7 +275,9 @@ async function checkManualLinkOfNonSeededPair() {
 // each link change).
 async function checkPairMovesAsOneBlock() {
   const { window, errors } = await mount();
-  click(window, byText(window, "button", "Pull"));
+  // Run on Push, whose pair is still last — so "cannot move past the end" is
+  // a live assertion. (Pull's pair sits at #3-4 since Dec 6 2026.)
+  click(window, byText(window, "button", "Push"));
   await sleep(window, 80);
 
   const names = () =>
@@ -264,13 +285,13 @@ async function checkPairMovesAsOneBlock() {
       .filter((el) => el.children.length === 0)
       .map((el) => (el.textContent || "").trim());
 
-  // The pre-seeded Pull pair sits last and now advertises its span.
+  // The pre-seeded Push pair sits last and advertises its span.
   const header = names().find((t) => /^#\d+–\d+$/.test(t));
   if (!header) {
     throw new Error("a superset pair must show its queue position as a range, e.g. #5–6");
   }
   if (header !== "#5–6") {
-    throw new Error(`expected the Pull pair to open at #5–6, got ${header}`);
+    throw new Error(`expected the Push pair to open at #5–6, got ${header}`);
   }
 
   const pairBar = Array.from(window.document.querySelectorAll("div")).find((d) =>

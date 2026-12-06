@@ -173,8 +173,8 @@ async function checkTheFourTabulatedPatterns() {
 // a programming change, not a rendering bug.
 const EXPECTED_SETS = {
   legs: [["Leg Press", 5], ["Leg Extension", 5], ["Leg Curl", 4], ["Goblet Squat", 4], ["Calf Raise", 4]],
-  push: [["DB Bench Press", 5], ["Pec Fly", 4], ["Skull Crusher", 4], ["Rope Pushdown", 4], ["Shoulder Press", 4], ["Lateral Raise", 4]],
-  pull: [["Seated Row", 5], ["Lat Pulldown", 4], ["DB Row", 4], ["Reverse Fly", 4], ["Cable Curl", 4], ["Hammer Curl", 4]],
+  push: [["DB Bench Press", 5], ["Skull Crusher", 4], ["Pec Fly", 4], ["Rope Pushdown", 4], ["Shoulder Press", 4], ["Lateral Raise", 4]],
+  pull: [["Seated Row", 5], ["Lat Pulldown", 4], ["Cable Curl", 4], ["Hammer Curl", 4], ["DB Row", 4], ["Reverse Fly", 4]],
 };
 
 function checkAuthoredSetCounts() {
@@ -200,6 +200,17 @@ function checkAuthoredSetCounts() {
   // Phase 2 fix: "cant do 20s after pushdowns" (Sep 8). Skull Crusher dropped
   // every time it followed the pushdowns — Aug 27 (20x10,8,5 then down to 12),
   // Sep 5 (20x8,6 then down to 15), Sep 8 (15x10x4, chip `down`).
+  //
+  // Dec 6 2026, owner-directed: both lists now DISPERSE each muscle group
+  // rather than blocking it, so no two same-group movements run back to back
+  // and each can be taken near failure — "I'd rather be able to max out on
+  // two exercises than always feel the effects of the previous movement on
+  // the same muscle group". Push interleaves chest and triceps (and lands
+  // Pec Fly, a chest isolation, between the two triceps movements, so the
+  // triceps get a genuine break rather than a nominal one); Pull moves the
+  // biceps superset ahead of DB Row + Reverse Fly. Both match what the owner
+  // was already doing by hand: the declared push order was used in 0 of 11
+  // sessions since Oct 1, the modal actual order in 6.
   Object.entries(EXPECTED_SETS).forEach(([type, rows]) => {
     const block = src.match(new RegExp(`\\b${type}: \\{[\\s\\S]*?movements: \\[([\\s\\S]*?)\\n      \\]`));
     if (!block) throw new Error(`could not read the ${type} movement list`);
