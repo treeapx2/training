@@ -348,4 +348,40 @@ check("23. cardio reminder behavior (test-cardio-reminder.js)", () => {
   );
 });
 
+// Check #24 — one-tap light day. A lighter session was always expressible by
+// tapping `down` six or seven times, so in practice it got logged as a normal
+// session with weights hand-edited downward, which reads back as regression.
+// Asserts the offer is withdrawn once a set is logged, that one tap steps each
+// movement down by its OWN rack step or machine increment (not a flat
+// subtraction), that a skipped movement is left alone, that undo restores the
+// unchosen chip rows, that the record keeps `deload` distinct from
+// `substituted`, and — the point of the feature — that a deload session moves
+// neither the baseline nor the suggestion, with a negative control proving the
+// exclusion is what does that.
+check("24. light day behavior (test-light-day.js)", () => {
+  execFileSync(
+    process.execPath,
+    [path.join(repoRoot, "scripts", "test-light-day.js")],
+    { stdio: "pipe" },
+  );
+});
+
+// Check #25 — one-tap movement substitution. The cardio finisher has offered
+// a machine switch ahead of its skip reasons since Sep 8 2026; a strength
+// movement had only "skip", so the log shows the swap improvised by hand (Oct
+// 5 2026 defined "Dumbbell Curl" mid-session because the silver bar for cable
+// curls was in use, which then had to be promoted into the library). Asserts
+// the alternates are same-group, usable, exclude today's movements, are
+// ordered most-recently-logged first (an invariant, not a frozen list), reach
+// a movement inside a pre-seeded pair without breaking the pairing, record
+// `swappedFor` and surface it in the handoff, and are withheld once sets are
+// logged.
+check("25. movement swap behavior (test-movement-swap.js)", () => {
+  execFileSync(
+    process.execPath,
+    [path.join(repoRoot, "scripts", "test-movement-swap.js")],
+    { stdio: "pipe" },
+  );
+});
+
 process.exit(failed ? 1 : 0);

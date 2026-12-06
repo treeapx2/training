@@ -24,6 +24,8 @@
     "test:chart-windowing": "node scripts/test-chart-windowing.js",
     "test:cardio-skip": "node scripts/test-cardio-skip.js",
     "test:cardio-reminder": "node scripts/test-cardio-reminder.js",
+    "test:light-day": "node scripts/test-light-day.js",
+    "test:movement-swap": "node scripts/test-movement-swap.js",
     "prepare": "git config core.hooksPath githooks"
   },
   "devDependencies": {

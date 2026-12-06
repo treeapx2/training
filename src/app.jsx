@@ -345,6 +345,8 @@ function saveDraft(type, movements, note, sessionDate, cardio, timer) {
         skipped: m._skipped || false,
         skipReason: m._skipped ? m._skipReason || "" : "",
         substituted: m._substituted || false,
+        deload: m._deload || false,
+        swappedFor: m._swappedFor || "",
       })),
     };
     localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
@@ -531,6 +533,48 @@ function getMovementLibrary(customs) {
 // steps/increment/reps and leave with dead chips.
 function movementDefFor(name, customs) {
   return getMovementLibrary(customs).find((m) => m.name === name) || null;
+}
+
+// One-tap alternates for a movement whose equipment is taken (Dec 6 2026).
+// The cardio finisher has offered a machine switch ahead of the skip reasons
+// since Sep 8; a strength movement had only "skip". The log shows the owner
+// improvising the switch by hand instead: Oct 5 and Nov 30 both swap Cable
+// Curl for a dumbbell curl because the thin silver bar was in use, one of
+// them by defining a brand-new movement mid-session.
+//
+// Candidates are the library's other movements in the SAME muscle group,
+// minus whatever is already in today's session. Same group is the whole
+// criterion — what makes a swap valid is training the same thing, and
+// anything finer would be a programming judgement this repo does not get to
+// make (see Scope boundary).
+//
+// Ordered by what the owner has actually done most recently, not by position
+// in OPTIONAL_MOVEMENTS. That ordering is arbitrary and it got this wrong on
+// the one case there is evidence for: Cable Curl's first alternate came back
+// as Zottman Curl (last logged in the spring) ahead of Dumbbell Curl, which
+// is what the owner reached for on Oct 5 and Nov 30 2026 when the silver bar
+// was in use. A never-logged movement sorts last but stays reachable.
+function swapCandidatesFor(mov, sessionMovements, customs, history) {
+  if (!mov) return [];
+  const group = mov._group || groupLabelFor(mov.name);
+  if (!group || group === "Other") return [];
+  const taken = {};
+  (sessionMovements || []).forEach((m) => {
+    taken[m.name] = true;
+  });
+  const lastSeen = {};
+  (history || []).forEach((h) => {
+    const t = new Date(h.date).getTime();
+    if (!(t > 0)) return;
+    (h.movements || []).forEach((m) => {
+      if (!lastSeen[m.name] || t > lastSeen[m.name]) lastSeen[m.name] = t;
+    });
+  });
+  return getMovementLibrary(customs)
+    .filter(
+      (m) => !taken[m.name] && (m._group || groupLabelFor(m.name)) === group,
+    )
+    .sort((a, b) => (lastSeen[b.name] || 0) - (lastSeen[a.name] || 0));
 }
 
 // Builds a fresh sessionMovements array for a session type, re-attaching any
@@ -855,6 +899,24 @@ function buildHandoff(history) {
     skipEntries.forEach(([name, count]) =>
       lines.push(`  ${name}: ${count}×`),
     );
+  }
+  // Same reasoning for swaps (Dec 6 2026): a movement repeatedly swapped out
+  // is a programming signal — either its equipment is chronically taken or
+  // the alternate is the better fit — and a swap used to leave no trace at
+  // all. Counted by what was REPLACED, since that is the recurring obstacle.
+  const swapCounts = {};
+  history.forEach((h) => {
+    h.movements.forEach((m) => {
+      if (m.swappedFor) {
+        const key = `${m.swappedFor} → ${m.name}`;
+        swapCounts[key] = (swapCounts[key] || 0) + 1;
+      }
+    });
+  });
+  const swapEntries = Object.entries(swapCounts).sort((a, b) => b[1] - a[1]);
+  if (swapEntries.length) {
+    lines.push("\nSWAPS (all-time, equipment unavailable):");
+    swapEntries.forEach(([pair, count]) => lines.push(`  ${pair}: ${count}×`));
   }
   // Cardio trend, grouped by machine (see CHANGES.md Aug 19 2026, Phase 6)
   // — "the coach has been reading it out of session notes." The signal
@@ -1464,6 +1526,14 @@ function movementSessionSummaries(history, movName, targetReps) {
     // or a suggestion — a rack-availability drop should not lower the
     // baseline (see CHANGES.md Aug 19 2026, Phase 7).
     if (mov.substituted) return;
+    // Same for a deliberate light day (Dec 6 2026). `deload` is the owner
+    // saying up front that today is not a test of what they can lift, so
+    // reading it as regression would punish taking one — which is the whole
+    // point of making a light day one tap. Note the asymmetry with supersets,
+    // which are handled directionally instead (they may raise a baseline,
+    // never lower it): a deload at a weight ABOVE the baseline is not a
+    // thing, so there is no upside to preserve here.
+    if (mov.deload) return;
     // Superset context (see CHANGES.md Sep 8 2026, Phase 2): sets performed
     // as half of a superset are deliberately sub-maximal — the owner matches
     // weights across a free-weight pair to avoid rack trips, and places
@@ -1877,19 +1947,27 @@ function applyCeilingDowngrade(suggested, mov, holdWeight) {
 //                          would actually open at.
 // Returns null for a movement with no usable baseline, so a never-logged
 // movement advertises nothing rather than guessing.
+// The one place the three suggestion guards are composed, in order:
+// suggestChip, then the positional downgrade (skipped when there is no queue
+// slot to judge), then the rack-ceiling downgrade. useMovementPicker,
+// movementOutlook and the session-wide light-day action all read through this
+// so a fourth copy of the ordering can't drift from the other three — the
+// same reasoning that retired the rival engine inside getMovementPR.
+function movementSuggestion(history, mov, position, total) {
+  let call = suggestChip(history, mov.name, mov.reps);
+  if (typeof position === "number" && typeof total === "number") {
+    call = applyPositionalDowngrade(call, position, total);
+  }
+  return applyCeilingDowngrade(call, mov, deriveCurrentWeight(history, mov));
+}
+
 function movementOutlook(history, mov, opts) {
   const o = opts || {};
   if (!mov) return null;
   const hold = deriveCurrentWeight(history, mov);
   if (!(hold > 0)) return null;
-  let call = o.call;
-  if (!call) {
-    call = suggestChip(history, mov.name, mov.reps);
-    if (typeof o.position === "number" && typeof o.total === "number") {
-      call = applyPositionalDowngrade(call, o.position, o.total);
-    }
-    call = applyCeilingDowngrade(call, mov, hold);
-  }
+  const call =
+    o.call || movementSuggestion(history, mov, o.position, o.total);
   const target =
     call === "up"
       ? stepWeight(mov, hold, 1)
@@ -2066,6 +2144,39 @@ const ci = (extra = {}) => ({
 // Skip reason chips (see CHANGES.md Aug 10 2026, Phase 4). "other" reveals a
 // short free-text field instead of picking a fixed reason.
 const SKIP_REASONS = ["machine in use", "time", "pain", "other"];
+// The one-tap alternates row, shared by MovementRow's skip picker and
+// SupersetRow's per-movement swap (see swapCandidatesFor).
+function SwapRow({ candidates, onPick }) {
+  return (
+    /*#__PURE__*/ <div
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: 6,
+        marginBottom: 8,
+      }}
+    >
+      {candidates.slice(0, 4).map((alt) => (
+        /*#__PURE__*/ <button
+          key={alt.name}
+          onClick={() => onPick(alt)}
+          style={{
+            padding: "6px 10px",
+            border: "0.5px solid #ddd",
+            borderRadius: 8,
+            background: "#fff",
+            fontSize: 12,
+            color: "#111",
+            cursor: "pointer",
+          }}
+        >
+          {alt.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function SkipPicker({ onSkip, onCancel }) {
   const [otherText, setOtherText] = useState("");
   const [showOther, setShowOther] = useState(false);
@@ -2564,20 +2675,25 @@ function useMovementPicker(mov, history, position, total, onChange) {
     if (onChange) onChange();
   }, [substituted]);
 
+  // Deliberate light day (Dec 6 2026). Set session-wide rather than per
+  // movement — see SessionScreen's applyLightDay — so there is no setter
+  // here; the flag rides the same mutate-then-onChange sync as the four
+  // fields above so draft/resume/finish carry it without new plumbing.
+  // `substituted` means the rack forced a lighter session; `deload` means the
+  // owner chose one. Both are excluded from the baseline, for different
+  // reasons, and the record keeps them apart.
+  const [deload] = useState(!!mov._deload);
+  useEffect(() => {
+    mov._deload = deload;
+    if (onChange) onChange();
+  }, [deload]);
+
   // Target picker (see CHANGES.md Aug 10 2026, Phase 2). `suggested` is a
   // pure function of history + this movement's position in today's session
   // (positional downgrade — a movement run late is not a valid place to
   // attempt a weight increase), recomputed fresh each render since it's
   // cheap and history/position don't change mid-session.
-  const suggested = applyCeilingDowngrade(
-    applyPositionalDowngrade(
-      suggestChip(history, mov.name, mov.reps),
-      position,
-      total,
-    ),
-    mov,
-    deriveCurrentWeight(history, mov),
-  );
+  const suggested = movementSuggestion(history, mov, position, total);
   const [chipChoice, setChipChoice] = useState(mov._chipChoice || null);
   const [targetWeight, setTargetWeight] = useState(mov._targetWeight || null);
 
@@ -2809,6 +2925,7 @@ function useMovementPicker(mov, history, position, total, onChange) {
     handleUnskip,
     handleSetWeight,
     substituted,
+    deload,
     handleUnavailable,
   };
 }
@@ -2820,6 +2937,8 @@ function MovementRow({
   position,
   total,
   onChange,
+  swapCandidates,
+  onSwap,
 }) {
   const [open, setOpen] = useState(false);
   const [showSkipPicker, setShowSkipPicker] = useState(false);
@@ -2840,6 +2959,7 @@ function MovementRow({
     handleSkip,
     handleUnskip,
     substituted,
+    deload,
     handleUnavailable,
   } = useMovementPicker(mov, history, position, total, onChange);
   // The face of a collapsed card used to print BLOCK.current, a hand-authored
@@ -2963,6 +3083,7 @@ function MovementRow({
             >
               {loggedSets.length}/{plannedSets.length} sets logged
               {substituted ? " · substituted" : ""}
+              {deload ? " · light day" : ""}
             </div>
           )}
         </div>
@@ -3026,13 +3147,66 @@ function MovementRow({
         </div>
       </div>
       {open && showSkipPicker && (
-        /*#__PURE__*/ <SkipPicker
-          onSkip={(reason) => {
-            handleSkip(reason);
-            setShowSkipPicker(false);
-          }}
-          onCancel={() => setShowSkipPicker(false)}
-        />
+        /*#__PURE__*/ <>
+          {/* Substitution before abandonment, the same shape the cardio
+              finisher has used since Sep 8 2026 — alternates first, one tap
+              each, ABOVE the skip reasons. A skipped movement is lost volume;
+              a swapped one is not. Only offered before anything is logged,
+              since a swap replaces the movement outright. */}
+          {!done && swapCandidates && swapCandidates.length > 0 && (
+            /*#__PURE__*/ <div
+              style={{
+                padding: "10px 12px 0",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 11,
+                  color: "#999",
+                  marginBottom: 4,
+                }}
+              >
+                Equipment taken? Swap instead of skipping:
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 6,
+                  marginBottom: 8,
+                }}
+              >
+                {swapCandidates.slice(0, 4).map((alt) => (
+                  /*#__PURE__*/ <button
+                    key={alt.name}
+                    onClick={() => {
+                      setShowSkipPicker(false);
+                      onSwap(alt);
+                    }}
+                    style={{
+                      padding: "6px 10px",
+                      border: "0.5px solid #ddd",
+                      borderRadius: 8,
+                      background: "#fff",
+                      fontSize: 12,
+                      color: "#111",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {alt.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <SkipPicker
+            onSkip={(reason) => {
+              handleSkip(reason);
+              setShowSkipPicker(false);
+            }}
+            onCancel={() => setShowSkipPicker(false)}
+          />
+        </>
       )}
       {open && !showSkipPicker && (
         /*#__PURE__*/ <>
@@ -3094,8 +3268,13 @@ function SupersetRow({
   total,
   onChange,
   onUnlink,
+  swapCandidatesA,
+  swapCandidatesB,
+  onSwapA,
+  onSwapB,
 }) {
   const [open, setOpen] = useState(false);
+  const [swapping, setSwapping] = useState(null);
   const pickerA = useMovementPicker(movA, history, positionA, total, onChange);
   const pickerB = useMovementPicker(movB, history, positionB, total, onChange);
   // Shared weight for free-weight supersets (see CHANGES.md Aug 19 2026,
@@ -3425,6 +3604,33 @@ function SupersetRow({
                     >
                       {movA.name}
                     </div>
+                    {/* Swap before the target is chosen — the pair's own
+                        member is where the real case lives: the thin silver
+                        bar for Cable Curl is sometimes in use, and Cable Curl
+                        is half of a pre-seeded pair, so a swap offered only
+                        on standalone cards would miss it. Swapping one member
+                        keeps the pairing; the replacement inherits the slot
+                        and the supersetId. Skip is still not offered on a
+                        pair (see CLAUDE.md "Supersets"). */}
+                    {swapCandidatesA && swapCandidatesA.length > 0 && (
+                      /*#__PURE__*/ <button
+                        onClick={() =>
+                          setSwapping((v) => (v === "A" ? null : "A"))
+                        }
+                        style={{
+                          fontSize: 11,
+                          color: "#888",
+                          background: "none",
+                          border: "none",
+                          textDecoration: "underline",
+                          textDecorationStyle: "dotted",
+                          cursor: "pointer",
+                          padding: 0,
+                        }}
+                      >
+                        swap
+                      </button>
+                    )}
                     {isFreeWeightPair && !weightsLinked && (
                       /*#__PURE__*/ <button
                         onClick={() => setWeightsLinked(true)}
@@ -3442,6 +3648,15 @@ function SupersetRow({
                       </button>
                     )}
                   </div>
+                  {swapping === "A" && (
+                    /*#__PURE__*/ <SwapRow
+                      candidates={swapCandidatesA}
+                      onPick={(alt) => {
+                        setSwapping(null);
+                        onSwapA(alt);
+                      }}
+                    />
+                  )}
                   <ChipPicker
                     mov={movA}
                     history={history}
@@ -3459,14 +3674,50 @@ function SupersetRow({
                 >
                   <div
                     style={{
-                      fontSize: 11,
-                      fontWeight: 600,
-                      color: "#111",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
                       marginBottom: 4,
                     }}
                   >
-                    {movB.name}
+                    <div
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: "#111",
+                      }}
+                    >
+                      {movB.name}
+                    </div>
+                    {swapCandidatesB && swapCandidatesB.length > 0 && (
+                      /*#__PURE__*/ <button
+                        onClick={() =>
+                          setSwapping((v) => (v === "B" ? null : "B"))
+                        }
+                        style={{
+                          fontSize: 11,
+                          color: "#888",
+                          background: "none",
+                          border: "none",
+                          textDecoration: "underline",
+                          textDecorationStyle: "dotted",
+                          cursor: "pointer",
+                          padding: 0,
+                        }}
+                      >
+                        swap
+                      </button>
+                    )}
                   </div>
+                  {swapping === "B" && (
+                    /*#__PURE__*/ <SwapRow
+                      candidates={swapCandidatesB}
+                      onPick={(alt) => {
+                        setSwapping(null);
+                        onSwapB(alt);
+                      }}
+                    />
+                  )}
                   <ChipPicker
                     mov={movB}
                     history={history}
@@ -4104,6 +4355,10 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
   }, [active, timer.running]);
   const [tick, setTick] = useState(0);
   const bumpTick = () => setTick((t) => t + 1);
+  // Bumped to remount the movement pickers when something outside them has
+  // rewritten their `mov._*` fields — today only the light-day action. Not a
+  // general refresh: everything else flows through the pickers themselves.
+  const [pickerNonce, setPickerNonce] = useState(0);
   useEffect(() => {
     const go = loadGroupOrders();
     const dr = loadDraft();
@@ -4165,6 +4420,8 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
       blockMov._skipped = dm.skipped || false;
       blockMov._skipReason = dm.skipReason || "";
       blockMov._substituted = dm.substituted || false;
+      blockMov._deload = dm.deload || false;
+      blockMov._swappedFor = dm.swappedFor || "";
       return {
         ...blockMov,
         _group: dm._group,
@@ -4265,6 +4522,8 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
           _skipped: false,
           _skipReason: "",
           _substituted: false,
+          _deload: false,
+          _swappedFor: "",
           supersetId: null,
         },
       ]);
@@ -4283,6 +4542,89 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
       const a = prev.slice();
       a[idx] = { ...a[idx], supersetId };
       a[idx + 1] = { ...a[idx + 1], supersetId };
+      return a;
+    });
+    bumpTick();
+  };
+  // One-tap light day (Dec 6 2026). A lighter session has always been
+  // expressible — tap `down` on every movement — but that is six or seven
+  // taps plus a decision at each one, so in practice a light day was logged
+  // as a normal session with weights hand-edited downward, which reads back
+  // as regression.
+  //
+  // This sets every movement's target one step below its own derived
+  // baseline in one tap and marks each `deload`, which keeps the session out
+  // of the baseline window (see movementSessionSummaries). So taking a light
+  // day costs nothing in future suggestions, which is the point: the app
+  // should not punish a deload it was told about in advance.
+  //
+  // Only offered before the first set is logged — a light day is a decision
+  // made walking in, and gating it there means no confirm dialog and no
+  // reconciling half a session of logged work against new targets. The
+  // pickers hold their chip choice in local state seeded from `mov._*`, so
+  // the nonce in their React key remounts them to re-read it; safe precisely
+  // because there is nothing logged to lose.
+  const applyLightDay = () => {
+    if (totalSets > 0) return;
+    sessionMovements.forEach((m, i) => {
+      if (m._skipped) return;
+      const hold = deriveCurrentWeight(history, m);
+      if (!(hold > 0)) return;
+      const next = stepWeight(m, hold, -1);
+      m._suggested = movementSuggestion(history, m, i, sessionMovements.length);
+      m._chipChoice = "down";
+      m._targetWeight = next;
+      m._deload = true;
+    });
+    setPickerNonce((n) => n + 1);
+    bumpTick();
+  };
+  // Reversible the same way skip is: clears the targets rather than stepping
+  // them back up, so every movement returns to its unchosen chip row and the
+  // owner picks again from the engine's own suggestion.
+  const clearLightDay = () => {
+    if (totalSets > 0) return;
+    sessionMovements.forEach((m) => {
+      m._chipChoice = null;
+      m._targetWeight = null;
+      m._deload = false;
+    });
+    setPickerNonce((n) => n + 1);
+    bumpTick();
+  };
+  // Swap a movement for an alternate from the same muscle group, in place
+  // (Dec 6 2026). The cardio finisher has offered this ahead of its skip
+  // reasons since Sep 8; a strength movement had only "skip", so the log
+  // shows the swap being improvised by hand — Oct 5 defined "Dumbbell Curl"
+  // as a brand-new custom movement mid-session because the thin silver bar
+  // for cable curls was in use, which then had to be promoted into the
+  // library by hand (see Movement library).
+  //
+  // Keeps the slot and any superset membership — the point is that the
+  // session's shape is unchanged and only the equipment moved. `swappedFor`
+  // records what was unavailable, so "the silver bar is taken a lot" is
+  // answerable the way SKIP COUNTS made repeated skips answerable; the
+  // alternative, recording nothing, is what made the Oct 5 swap invisible.
+  const swapMovement = (idx, def) => {
+    setSessionMovements((prev) => {
+      const old = prev[idx];
+      if (!old || !def) return prev;
+      const a = prev.slice();
+      a[idx] = {
+        ...def,
+        _group: def._group || groupLabelFor(def.name),
+        _loggedSets: [],
+        _exerciseNote: "",
+        _targetWeight: null,
+        _chipChoice: null,
+        _suggested: null,
+        _skipped: false,
+        _skipReason: "",
+        _substituted: false,
+        _deload: !!old._deload,
+        _swappedFor: old.name,
+        supersetId: old.supersetId || null,
+      };
       return a;
     });
     bumpTick();
@@ -4363,6 +4705,8 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
         skipped: m._skipped || undefined,
         skipReason: m._skipped ? m._skipReason || "" : undefined,
         substituted: m._substituted || undefined,
+        deload: m._deload || undefined,
+        swappedFor: m._swappedFor || undefined,
       }))
       .filter((m) => m.sets.length > 0 || m.note || m.skipped);
     const formattedDate = new Date(
@@ -4821,6 +5165,10 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
   const doneMov = sessionMovements.filter(
     (m) => (m._loggedSets || []).length > 0,
   ).length;
+  // Derived rather than stored: `_deload` already rides the draft, so a
+  // resumed light day comes back marked without a second field to keep in
+  // step with it.
+  const lightDay = sessionMovements.some((m) => m._deload);
   // Live timer readout. timerNow is only a re-render trigger; the elapsed
   // time is always recomputed from the wall clock (see the Session timer
   // helpers) so a backgrounded PWA doesn't under-count.
@@ -5116,6 +5464,68 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
           </div>
         ))}
       </div>
+      {totalSets === 0 && !lightDay && (
+        /*#__PURE__*/ <button
+          onClick={applyLightDay}
+          style={{
+            width: "100%",
+            fontSize: 12,
+            fontWeight: 600,
+            color: "#b8860b",
+            background: "#fffbf0",
+            border: "1px solid #f0e0b8",
+            borderRadius: 10,
+            padding: "9px 10px",
+            marginBottom: 12,
+            cursor: "pointer",
+          }}
+        >
+          light day — one step down on everything
+        </button>
+      )}
+      {lightDay && (
+        /*#__PURE__*/ <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            fontSize: 11,
+            background: "#fffbf0",
+            border: "1px solid #f0e0b8",
+            borderRadius: 10,
+            padding: "9px 10px",
+            marginBottom: 12,
+          }}
+        >
+          <span
+            style={{
+              flex: 1,
+              color: "#8a6d1f",
+              lineHeight: 1.4,
+            }}
+          >
+            <b>Light day.</b> Every target is one step below its usual working
+            weight, and today won't count toward future suggestions.
+          </span>
+          {totalSets === 0 && (
+            /*#__PURE__*/ <button
+              onClick={clearLightDay}
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                color: "#b8860b",
+                background: "transparent",
+                border: "1px solid #e0d0a8",
+                borderRadius: 8,
+                padding: "4px 9px",
+                cursor: "pointer",
+              }}
+            >
+              undo
+            </button>
+          )}
+        </div>
+      )}
       {renderGroups.map((g) => {
         if (g.kind === "pair") {
           const pairGroup =
@@ -5126,7 +5536,7 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
           const pairLast = g.idxB === sessionMovements.length - 1;
           return (
             /*#__PURE__*/ <div
-              key={g.movA.name + "+" + g.movB.name}
+              key={g.movA.name + "+" + g.movB.name + "#" + pickerNonce}
               style={{
                 marginTop: 10,
               }}
@@ -5214,6 +5624,20 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
                 total={sessionMovements.length}
                 onChange={bumpTick}
                 onUnlink={() => unlinkSuperset(g.movA.supersetId)}
+                swapCandidatesA={swapCandidatesFor(
+                  g.movA,
+                  sessionMovements,
+                  loadCustomMovements(),
+                  history,
+                )}
+                swapCandidatesB={swapCandidatesFor(
+                  g.movB,
+                  sessionMovements,
+                  loadCustomMovements(),
+                  history,
+                )}
+                onSwapA={(alt) => swapMovement(g.idxA, alt)}
+                onSwapB={(alt) => swapMovement(g.idxB, alt)}
               />
             </div>
           );
@@ -5223,7 +5647,7 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
         const canLink = !!nextMov && !nextMov.supersetId;
         return (
           /*#__PURE__*/ <div
-            key={mov.name}
+            key={mov.name + "#" + pickerNonce}
             style={{
               marginTop: 10,
             }}
@@ -5308,6 +5732,13 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
               position={idx}
               total={sessionMovements.length}
               onChange={bumpTick}
+              swapCandidates={swapCandidatesFor(
+                mov,
+                sessionMovements,
+                loadCustomMovements(),
+                history,
+              )}
+              onSwap={(alt) => swapMovement(idx, alt)}
             />
             {canLink && (
               /*#__PURE__*/ <button
