@@ -575,71 +575,28 @@ async function checkBlockProseIsCollapsed() {
   window.close();
 }
 
-// The Active flags card is collapsed the same way (Dec 16 2026). Once the
-// movement prose came off the rows it was the largest single block on the
-// tab at 1,200px against 345px for a whole session type. Flags are
-// CONSTRAINTS rather than reasoning, so every one stays on screen by name and
-// only its body folds away — hiding the card behind a toggle would have been
-// worse than leaving it long.
-async function checkFlagsAreCollapsed() {
-  const hist = JSON.parse(fs.readFileSync(path.join(repoRoot, "sessions.json"), "utf8"));
-  const { window, errors } = await mount(hist);
-  const sleep = (ms) => new Promise((r) => window.setTimeout(r, ms));
-  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
-  click(Array.from(window.document.querySelectorAll("button")).find((b) => b.textContent.trim() === "Block"));
-  await sleep(200);
-
-  // Scoped to #root — see checkBlockProseIsCollapsed for why body is useless.
-  const text = () => window.document.getElementById("root").textContent;
+// Flags left the app entirely on Dec 16 2026 (see CLAUDE.md, "Personal
+// content"). The collapsed-flags assertions that used to sit here went with
+// them; what replaces them is a tripwire, because the risk now is the
+// opposite one — personal training constraints drifting back into a codebase
+// that is meant to be shareable.
+async function checkNoPersonalContentInFlags() {
   const src = fs.readFileSync(path.join(repoRoot, "src/app.jsx"), "utf8");
-  const flagBlock = /flags: \[([\s\S]*?)\n  \],/.exec(src);
-  if (!flagBlock) throw new Error("could not read BLOCK.flags out of the source");
-  const flags = [...flagBlock[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) =>
-    m[1].replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))),
-  );
-  if (flags.length < 10) throw new Error(`only parsed ${flags.length} flags from the source`);
-
-  // Every flag is on screen by name, and none of them in full.
-  let shown = 0;
-  flags.forEach((f) => {
-    const head = window.flagHeadline(f);
-    if (!head) throw new Error(`flagHeadline returned nothing for: ${f.slice(0, 40)}`);
-    if (text().includes(head)) shown++;
-    if (f.length > head.length + 2 && text().includes(f)) {
-      throw new Error(`a flag renders in full while collapsed: ${f.slice(0, 50)}`);
+  const shipped = fs.readFileSync(indexPath, "utf8");
+  if (/^\s*flags: \[/m.test(src)) {
+    throw new Error("BLOCK.flags is back in the source — flags live in the training project now");
+  }
+  if (/ACTIVE FLAGS/.test(shipped)) {
+    throw new Error("buildHandoff exports an ACTIVE FLAGS section again");
+  }
+  // The specific strings that left, as a sample. These are injury and
+  // schedule notes; none of them belongs in a shared build.
+  ["Left knee below patella", "Groin asymmetry", "blood-thinner", "BenchApp"].forEach((probe) => {
+    if (shipped.includes(probe)) {
+      throw new Error(`personal content is back in the build: "${probe}"`);
     }
   });
-  if (shown !== flags.length) {
-    throw new Error(`${shown} of ${flags.length} flags are on screen collapsed — all of them should be`);
-  }
-  console.log(`PASS: all ${flags.length} flags are named on screen, none rendered in full`);
-
-  // A headline carries CONTENT, not just a label. Truncating at the ":" was
-  // tried first and rejected — it rendered "Thumb" and "LEG PRESS".
-  const longest = flags.reduce((a, b) => (a.length > b.length ? a : b));
-  const head = window.flagHeadline(longest);
-  if (head.length > 48) throw new Error(`a collapsed flag runs ${head.length} chars: ${head}`);
-  const words = head.replace(/\u2026$/, "").trim().split(/\s+/).length;
-  if (words < 4) throw new Error(`a collapsed flag says too little to be useful: "${head}"`);
-  const shortFlag = "Chest first.";
-  if (window.flagHeadline(shortFlag) !== shortFlag) {
-    throw new Error("a flag short enough to fit was still truncated");
-  }
-  console.log(`PASS: a collapsed flag carries ${words} words, and short flags are left alone`);
-
-  const toggle = Array.from(window.document.querySelectorAll("div")).find(
-    (d) => /read all flags/.test(d.textContent) && d.children.length === 0,
-  );
-  if (!toggle) throw new Error("no read-all-flags control on the Block tab");
-  click(toggle);
-  await sleep(250);
-  const missing = flags.filter((f) => !text().includes(f));
-  if (missing.length) {
-    throw new Error(`${missing.length} flags still truncated after expanding: ${missing[0].slice(0, 40)}`);
-  }
-  console.log(`PASS: expanding renders all ${flags.length} flags in full`);
-  if (errors.length) throw new Error("jsdom errors: " + errors.join("; "));
-  window.close();
+  console.log("PASS: no flags in the source, no ACTIVE FLAGS in the handoff, no personal notes in the build");
 }
 
 // A collapsed movement card used to print BLOCK.current on its face: a
@@ -697,7 +654,7 @@ async function main() {
   await checkFinishPersistsTargetPickerFields();
   await checkOneProgressionEngine();
   await checkBlockProseIsCollapsed();
-  await checkFlagsAreCollapsed();
+  await checkNoPersonalContentInFlags();
   await checkCardFaceShowsTheDerivedWeight();
   console.log("ALL PASS");
 }

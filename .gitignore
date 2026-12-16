@@ -2,3 +2,7 @@ node_modules/
 build_tmp/
 .claude/settings.local.json
 .DS_Store
+
+# Personal training content — never commit (see CLAUDE.md, "Personal content")
+FLAGS.local.md
+*.local.md

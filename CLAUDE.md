@@ -1251,29 +1251,13 @@ now**: movement name, derived weight, `best: N × R`, and the decision line.
 The existing disclosure opens the prose alongside the chart it already
 showed, so no new control was added, and only one movement is open at a time.
 
-**The Active flags card is collapsed the same way.** Once the movement prose
-came off the rows it was the largest single block on the tab — 1,200px
-against 345px for a whole session type. Each flag now shows a width-capped
-opening (`flagHeadline`, `FLAG_HEADLINE_CHARS` = 46, broken at a word
-boundary) with "read all flags" beneath.
+**The Active flags card is gone entirely** — see **Personal content**,
+below. It was briefly collapsed to one capped line per flag; hours later the
+flags left the app altogether, which made the collapse moot.
 
-Two decisions there, both the opposite of what the movement prose got:
-
-- **Collapsed to an opening, not hidden.** Flags are *constraints*, not
-  reasoning — "do NOT add weight", "bilateral leg press only". Putting them
-  behind a toggle that shows nothing would be worse than leaving the card
-  long. Every flag stays on screen; only its body folds away. Same decision
-  the session screen's rest protocol made on Dec 6 2026.
-- **Capped on width, not at the label.** Truncating at the first `:` or em
-  dash was tried first and rejected: it rendered "Thumb" and "LEG PRESS",
-  which name a flag without saying anything. The cap is a character count
-  rather than CSS `text-overflow` so the collapsed state is *assertable* —
-  with an ellipsis the full string is still in the DOM and no text probe
-  could tell collapsed from expanded.
-
-12,700px → **1,660px** at 375px wide; Push and Pull are 345px each and the
-flags card 452px, against an 812px viewport. Expansion state deliberately
-does not persist between sessions.
+12,700px → **1,208px** at 375px wide, three cards of 345px each against an
+812px viewport. Expansion state deliberately does not persist between
+sessions.
 
 Pinned in check #7, which already owns the Block tab's rendering invariants.
 **A rendered-text probe on this app must be scoped to `#root`**: the three
@@ -2621,6 +2605,22 @@ Pec Fly, which confirms it was never one movement.
   `origin` that whole time. `git push` is in the **deny** permission tier, so
   the owner has to run it; a session that ends with commits unpushed has not
   shipped anything.
+- **Open after the flags review (Dec 16 2026):**
+  - **Sharing is not done.** Flags were the most sensitive content, not the
+    bulk of it: `sessions.json`, the `BLOCK` program, every `current`/`target`
+    string and the rack/equipment constants are all still personal. Scoped
+    and not built — see **Personal content** for what it would take.
+  - **Leg Press, now the cap is off.** 185 has run at RPE 7 across all three
+    top sets twice. The engine will not star `up` while the rejection memory
+    holds; it clears on a voluntary increase or at a weight with no declines
+    against it. Test 200?
+  - **The schedule gap.** Since Oct 1 it has been 2.9 sessions/week against a
+    stated four, and legs once per 1.8 weeks against a stated one. The flag
+    said the target is met by not skipping, so it may be aspirational — but
+    it is not describing what is happening.
+  - **The three injury flags** (knee, groin, thumb/elbow) are unreviewed.
+    None has appeared in a session note in 60 sessions, but silence is not
+    evidence of resolution, so none was retired. In `FLAGS.local.md`.
 - **Open after the Dec 16 2026 work order:**
   - **Two placement rows do not reproduce the reference fixture**, and the
     generator's rule for excluding those observations is not recorded. See
@@ -2789,6 +2789,17 @@ Pec Fly, which confirms it was never one movement.
     cross-reference corrected, and the `Validation bar` check list/counts
     (27 → 28).
 
+75. **Flags left the app.** Thirteen strings of schedule, hockey and injury
+    detail were rendered on the Block tab and exported in the coach handoff.
+    They are personal customization, not app content, and the app is meant to
+    be shareable — so `BLOCK.flags` is gone from `src/app.jsx`, the handoff
+    prints computed session structure instead, and check #7 carries a
+    tripwire against their return. Two retired on review: the Leg Press cap
+    (the log stopped supporting it — 185 ran at RPE 7 across all three top
+    sets on Oct 25 and Dec 13, and the engine had already stopped starring
+    `up` by itself) and the four-month-old hockey status. See **Personal
+    content**.
+
 Add new items here as they come up.
 
 ## Deploy
@@ -2805,6 +2816,58 @@ state. Never verify session history, sync config, or the stored token by
 checking Safari; `localStorage` reads there tell you nothing about what the
 installed PWA has. All state verification (history, sync config, token)
 must be done inside the installed PWA itself.
+
+## Personal content
+
+**The app is meant to be shareable. Personal training data must not be baked
+into it.** Owner-directed, Dec 16 2026: *"the goal is to be able to share the
+app eventually... the flags are just to help me customize my workout, and can
+be information that you keep separate."*
+
+`BLOCK.flags` left `src/app.jsx` that day — thirteen strings covering
+schedule, hockey, and three injury flags. They live in the training project
+now. `buildHandoff` no longer exports an ACTIVE FLAGS section either: the
+handoff is *read* in the training project, so the coach already has them and
+a copy here could only drift from the original. That had already happened
+once — the hardcoded status line the flags replaced went on describing a
+medical precaution for weeks after it was lifted.
+
+In their place `buildHandoff` prints the session structure it can compute
+from the program, per session type. The sentence it replaced ("three muscle
+groups x two movements, one superset last") had been wrong since Dec 6: Legs
+is Quads 2 / Posterior 3 / Calves 1, and Pull carries two supersets.
+
+**Check #7 has a tripwire**: `BLOCK.flags` must not return, `buildHandoff`
+must not export ACTIVE FLAGS, and a sample of the retired injury and schedule
+strings must not appear in the built `index.html`.
+
+**Comments ship.** The app's script is inlined verbatim, so a detail written
+into a code comment is as public as one rendered on screen. The tripwire
+caught exactly this on its first run: a comment explaining *why* the flags
+left had named the medical precaution it was describing.
+
+**What is still personal, and what sharing would actually take.** Flags were
+the smallest piece. Also baked in today:
+
+| | |
+|---|---|
+| `sessions.json` | 126 sessions of the owner's log, committed at the repo root and treated as the single source of truth |
+| `BLOCK.sessions` | the owner's program — movements, set counts, rep targets |
+| `current` / `target` | per-movement prescriptions, re-authored from the owner's log |
+| `DUMBBELL_STEPS`, `MOVEMENT_EQUIPMENT` | describe the owner's gym |
+
+Removing the flags does **not** make this app shareable; it removes the most
+sensitive content and sets the direction. Doing it properly means moving the
+authored program into a profile the app loads, shipping a neutral default,
+and answering separately for `sessions.json`. That was scoped and
+deliberately not built — see **Still open**.
+
+### `*.local.md`
+
+Gitignored, for personal content that must stay out of the shared repo.
+`FLAGS.local.md` holds the Dec 16 flag review and the retired strings, so the
+handover is not lost; it belongs in the training project. The `.gitignore`
+entry is deliberately a pattern, not one filename.
 
 ## Scope boundary
 

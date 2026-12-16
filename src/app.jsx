@@ -27,27 +27,11 @@ const DUMBBELL_STEPS = [5, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50];
 
 // ── Block State ───────────────────────────────────────────────────────────────
 const BLOCK = {
-  // Authored in the training project and handed in whole (see CLAUDE.md
-  // "Scope boundary"). Replaced entirely Sep 8 2026: the blood-thinner
-  // precaution and the hockey suspension are both retired (PE workup came
-  // back clear), the Legs A/B flag went with the variants, and the schedule /
-  // time budget / volume target / superset placement are now written down
-  // here rather than living only in the work order.
-  flags: [
-    "Hockey is BACK \u2014 1-2x/week on unpredictable days since 8/24. PE workup came back clear. First session back: best speed and stamina in months.",
-    "SCHEDULE: four gym days per week, doubling either Push or Pull. Legs ONCE per week \u2014 do not double legs, hockey constrains it. Hockey one to two times per week on unpredictable days. Travel up to three days per week. The four-day target is met by not skipping, not by catching up.",
-    "LEGS vs HOCKEY: legs needs 72 hours' clearance before a game where possible. Where only 48 hours exists, run a LIGHT legs day rather than skipping. The day after a game is fine. The schedule lives in the Mashed Potatoes (BenchApp) calendar \u2014 the app cannot read it; legs placement is a coaching decision.",
-    "TIME: 45 min lifting, then a separate ~15 min cardio finisher. Rests: opener 150s, movement 2 120s, movements 3-4 90s, superset 60s after each pair.",
-    "VOLUME TARGET: ~6-8 working sets per muscle group (supersedes the old 100-reps-per-group target). 3 muscle groups x 2 movements per session.",
-    "SUPERSETS: one pre-seeded pair on Push and Legs, TWO on Pull (biceps at #3-4, upper back last) since 12/6/2026 \u2014 so a pair is no longer always in the final slots. Sub-maximal output inside a pair is intended; it may raise a baseline but never lowers one.",
-    "PLACEMENT: run the free-weight lift you want to advance FIRST. Over ten months the early-slot advantage averaged +2.9%% overall but exceeded +20%% on Skull Crusher, while machine compounds showed almost none. Machines tolerate the back half.",
-    "LEG PRESS: 185 has been RPE 8 for six sessions. The limiter is unracking off the hinges, not the working reps \u2014 do NOT add weight. Use a 3-second eccentric at 185 instead, or check whether the carriage start height is adjustable.",
-    "Left knee below patella \u2014 monitor squat/hinge, bilateral leg press only. Tightness on 8/10 traced to neglected mobility: 5 min quad/hip-flexor stretch + foam roll before legs.",
-    "Groin asymmetry (L>R) \u2014 daily butterfly + lateral lunge holds. Extra relevant with hockey back and tennis in rotation.",
-    "Thumb \u2014 watch on Shoulder Press. Elbow \u2014 Skull Crusher pull/stretch is normal, sharp pain is a stop signal.",
-    "DUMBBELL CEILING: the rack stops at 50 lb per hand and will not change. Machines are the vehicle for load; free weights at a ceiling are the vehicle for reps. 5 lb increments to 50, plus a 12 lb pair. No other weights available.",
-    "Chest: DB Bench Press preferred over the Chest Press machine. Both remain available."
-  ],
+  // Authored in the training project and handed in as data (see CLAUDE.md
+  // "Scope boundary"). `flags` left this object on Dec 16 2026: training
+  // constraints, schedule and injury notes are personal customization, not
+  // app content, and the app is meant to be shareable. They live in the
+  // training project now — see CLAUDE.md, "Personal content".
   sessions: {
     legs: {
       label: "Legs",
@@ -395,26 +379,6 @@ const EQUIPMENT_COLOR = {
   Dumbbell: "#3B6D11",
   Other: "#999",
 };
-// One scannable line per flag. Collapsed to a width-capped opening rather
-// than hidden outright: flags are CONSTRAINTS, not reasoning, so every one
-// stays on screen by name and only its body folds away. Same decision the
-// session screen's rest protocol made on Dec 6 2026.
-//
-// Capped at a fixed character count rather than left to CSS ellipsis so the
-// collapsed state is ASSERTABLE — with `text-overflow` the full string is
-// still in the DOM, and no text probe could tell collapsed from expanded.
-// Truncating at the label alone was tried first and rejected: it renders
-// "Thumb" and "LEG PRESS", which name a flag without saying anything.
-const FLAG_HEADLINE_CHARS = 46;
-function flagHeadline(flag) {
-  const text = String(flag || "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (text.length <= FLAG_HEADLINE_CHARS) return text;
-  const cut = text.slice(0, FLAG_HEADLINE_CHARS);
-  const lastSpace = cut.lastIndexOf(" ");
-  return (lastSpace > FLAG_HEADLINE_CHARS - 14 ? cut.slice(0, lastSpace) : cut).trim() + "\u2026";
-}
 function equipmentFor(name) {
   return MOVEMENT_EQUIPMENT[name] || "Other";
 }
@@ -1194,12 +1158,40 @@ function buildHandoff(history) {
       }),
   );
   lines.push("\nSPLIT: Legs → Push → Pull");
-  // Conditioning/injury status is authored in BLOCK.flags and printed below
-  // under ACTIVE FLAGS. A hardcoded status line here duplicated it and then
-  // went stale — it was still telling the coach hockey was suspended for a
-  // blood-thinner precaution weeks after both were retired.
+  // Conditioning, schedule and injury status are NOT in this export. They
+  // left the app on Dec 16 2026 and live in the training project, which is
+  // where this handoff is read — so the coach already has them, and a copy
+  // here could only go stale against the original. The hardcoded status line
+  // this comment replaced had done exactly that: it went on describing a
+  // medical precaution for weeks after the precaution was lifted.
+  //
+  // Comments ship. The app's script is inlined verbatim, so a detail written
+  // into a comment here is as public as one rendered on screen — which is
+  // how this very comment first tripped check #7.
+  //
+  // What stays is structure the app itself defines, stated per session type
+  // rather than as one sentence — the old line said "three muscle groups x
+  // two movements, one superset last", which has been wrong since Dec 6:
+  // Legs is 2 quads / 3 posterior / 1 calves, and Pull carries two supersets
+  // with the biceps pair at #3-4.
+  lines.push("SESSION STRUCTURE:");
+  Object.entries(BLOCK.sessions).forEach(([, s2]) => {
+    const groups = {};
+    s2.movements.forEach((m) => {
+      const g = groupLabelFor(m.name);
+      groups[g] = (groups[g] || 0) + 1;
+    });
+    const shape = Object.entries(groups)
+      .map(([g, n]) => `${g} ${n}`)
+      .join(", ");
+    const sets = s2.movements.reduce((a, m) => a + setCountFor(m), 0);
+    lines.push(`  ${s2.label}: ${shape} \u2014 ${sets} sets`);
+  });
   lines.push(
-    "SESSION STRUCTURE: three muscle groups x two movements, one superset last. Opener ramps (warm-up + build + 3 working); everything after starts at one build set; superset members are 4 straight working rounds. Target ~20 working sets in 45 min of lifting, then a separate ~15 min cardio finisher.\n",
+    "  Ramp: established weight then target, never a third weight; superset members run every set at target.",
+  );
+  lines.push(
+    "  Budget: ~20 working sets in 45 min of lifting, then a separate ~15 min cardio finisher.\n",
   );
   lines.push("CURRENT WORKING WEIGHTS + TARGETS:");
   Object.entries(BLOCK.sessions).forEach(([key, s]) => {
@@ -1208,8 +1200,6 @@ function buildHandoff(history) {
       lines.push(`  ${m.name}: ${m.current} — ${m.target}`),
     );
   });
-  lines.push("\nACTIVE FLAGS:");
-  BLOCK.flags.forEach((f) => lines.push(`  - ${f}`));
   // Skip counts across all of history — repeated skips of the same
   // movement are a programming signal (see CHANGES.md Phase 4), not just
   // day-of-session noise, so this looks at everything, not just recent.
@@ -6841,9 +6831,6 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
 }
 function BlockScreen({ history }) {
   const [openMovement, setOpenMovement] = useState(null);
-  // Collapsed by default: thirteen flags ran 1,200px, which was the largest
-  // single block on the tab once the movement prose came off the rows.
-  const [showFlags, setShowFlags] = useState(false);
   const toggleMovement = (name) => {
     setOpenMovement((prev) => (prev === name ? null : name));
   };
@@ -7000,77 +6987,6 @@ function BlockScreen({ history }) {
           </div>
         );
       })}
-      <div style={S.card}>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 10,
-          }}
-        >
-          <span
-            style={{
-              fontSize: 14,
-              fontWeight: 600,
-              color: "#111",
-            }}
-          >
-            Active flags
-          </span>
-          <Badge label={`${BLOCK.flags.length}`} color="#993C1D" bg="#FAECE7" />
-        </div>
-        {BLOCK.flags.map((f, i) => (
-          /*#__PURE__*/ <div key={i}>
-            {i > 0 && /*#__PURE__*/ <div style={S.divider} />}
-            <div
-              style={{
-                display: "flex",
-                gap: 10,
-                padding: showFlags ? "7px 0" : "5px 0",
-                alignItems: "flex-start",
-              }}
-            >
-              <div
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: "50%",
-                  background: "#D85A30",
-                  marginTop: 5,
-                  flexShrink: 0,
-                }}
-              />
-              <span
-                style={{
-                  fontSize: 12,
-                  color: showFlags ? "#666" : "#888",
-                  lineHeight: 1.5,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: showFlags ? "normal" : "nowrap",
-                }}
-              >
-                {showFlags ? f : flagHeadline(f)}
-              </span>
-            </div>
-          </div>
-        ))}
-        <div
-          onClick={() => setShowFlags((v) => !v)}
-          style={{
-            fontSize: 11,
-            color: "#999",
-            cursor: "pointer",
-            userSelect: "none",
-            paddingTop: 9,
-            marginTop: 2,
-            borderTop: "0.5px solid #e5e5e3",
-          }}
-        >
-          {showFlags ? "collapse flags \u25B4" : "read all flags \u25BE"}
-        </div>
-      </div>
     </div>
   );
 }
