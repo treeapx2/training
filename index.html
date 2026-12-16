@@ -330,8 +330,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 // see build.js) so a stale cached build is identifiable on the device
 // instead of silently running fixed-but-not-yet-deployed code.
 const BUILD_INFO = {
-  sha: "a83c3bd",
-  builtAt: "2026-12-15T21:29:31.589Z"
+  sha: "bb7eba2",
+  builtAt: "2026-12-16T14:06:28.164Z"
 };
 function formatBuildStamp() {
   const d = new Date(BUILD_INFO.builtAt);
@@ -720,7 +720,9 @@ function saveDraft(type, movements, note, sessionDate, cardio, timer) {
         skipReason: m._skipped ? m._skipReason || "" : "",
         substituted: m._substituted || false,
         deload: m._deload || false,
-        swappedFor: m._swappedFor || ""
+        swappedFor: m._swappedFor || "",
+        ladderStage: m._ladderStage != null ? m._ladderStage : null,
+        ceiling: m._ceiling || null
       }))
     };
     localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
@@ -2153,6 +2155,16 @@ function setCountFor(mov) {
   return typeof n === "number" && n > 0 ? n : DEFAULT_SET_COUNT;
 }
 
+// How many sets a movement is actually planning today, for the Session tab's
+// "x/y total sets" tile. A rep ladder overrides the authored count (see
+// ladderFor), so reading setCountFor alone made the denominator disagree with
+// the rows on screen — DB Bench Press is authored at 5 and its ladder stage
+// prescribes 4. Defined next to setCountFor so a future caller sees both.
+function plannedSetCountFor(history, mov) {
+  const ladder = ladderFor(history, mov);
+  return ladder ? ladder.shape.sets : setCountFor(mov);
+}
+
 // "lot of recs to go up weight even though im clearly not ready for that"
 // — Seated Row, Oct 5 2026.
 //
@@ -2341,6 +2353,206 @@ function applyCeilingDowngrade(suggested, mov, holdWeight) {
   return stepWeight(mov, holdWeight, 1) <= holdWeight ? "hold" : suggested;
 }
 
+// ---------------------------------------------------------------------------
+// REP LADDER AT A CEILING (CHANGES-2026-12-15, Phase 1)
+//
+// applyCeilingDowngrade (above) correctly refuses an `up` chip at the top of
+// the rack. But "no increase offered" is not a progression: DB Row has logged
+// 50x8,8,8,8 for four sessions running with nothing at all to aim at, and
+// Goblet Squat and DB Bench Press sit the same way at 50.
+//
+// The owner's framing, confirmed 12/15/2026: MACHINES ARE THE VEHICLE FOR
+// LOAD; FREE WEIGHTS AT A CEILING ARE THE VEHICLE FOR REPS. The 50 lb rack is
+// permanent and will not change.
+//
+// So at a ceiling the three chips stop being weights and become rep targets.
+// Same picker, same star, same persistence, same confirm-on-change — only the
+// axis changes. There is deliberately no second control.
+const REP_LADDER = [{
+  sets: 4,
+  reps: 8
+}, {
+  sets: 4,
+  reps: 10
+}, {
+  sets: 5,
+  reps: 10
+}, {
+  sets: 5,
+  reps: 10,
+  tempo: true
+}];
+const LADDER_CLEAN_SESSIONS = 2;
+// Stage 4 cycles back to stage 1 "retaining the slower tempo", so tempo is a
+// property of how far the movement has come rather than of the slot it
+// currently occupies: once earned at index 3 it is kept through every later
+// lap. `stage` is therefore an ever-increasing integer, not an index.
+function ladderStageShape(n) {
+  const len = REP_LADDER.length;
+  const i = (n % len + len) % len;
+  const base = REP_LADDER[i];
+  return {
+    stage: n,
+    sets: base.sets,
+    reps: base.reps,
+    tempo: !!base.tempo || n >= len - 1,
+    label: base.sets + "×" + base.reps + (!!base.tempo || n >= len - 1 ? " · 3s" : "")
+  };
+}
+
+// Which kind of ceiling a movement is at, or null.
+//
+// "rack" is the existing applyCeilingDowngrade test: there is no heavier step
+// to go to. Decided from stepWeight rather than a declared number so it tracks
+// whatever DUMBBELL_STEPS holds, and so a plate-loaded movement that ever
+// gains an upper bound is covered too.
+//
+// "practical" is the owner's second case: a movement can cap well below 50
+// (Lateral Raise will stall at 20-25 long before the rack matters). Both
+// conditions from the work order must hold — the next step up attempted and
+// short of the rep floor TWICE, and the current weight holding target reps for
+// at least two sessions — so a single bad day at the next weight up does not
+// retire a movement's load progression.
+//
+// This deliberately reads the existing probe-set signal rather than adding a
+// parallel one: a failed reach for the next weight is exactly what
+// `probeWeight` already records.
+function ceilingKindFor(history, mov) {
+  if (!mov) return null;
+  const hold = deriveCurrentWeight(history, mov);
+  if (!(hold > 0)) return null;
+  const nextUp = stepWeight(mov, hold, 1);
+  if (nextUp <= hold) return "rack";
+  const sums = movementSessionSummaries(history, mov.name, mov.reps);
+  let failedNext = 0;
+  let heldTarget = 0;
+  sums.forEach(s => {
+    if (s.probeWeight === nextUp || s.topWeight === nextUp && !s.hitFloor) {
+      failedNext++;
+    }
+    if (s.topWeight === hold && s.hitTarget) heldTarget++;
+  });
+  return failedNext >= 2 && heldTarget >= 2 ? "practical" : null;
+}
+
+// Where a movement ENTERS the ladder, for history that predates it.
+//
+// Scoring pre-ladder sessions against a stage's set count would be unfair in
+// both directions: DB Row is a superset member so its ramp already puts four
+// sets at 50, while DB Bench Press is not, so two of its five sets sit at 45
+// and it can never show four sets at the ceiling however well it performs. It
+// does 50x10x3 — seeding that at 4x8 would be the app telling the owner to do
+// less than they already do.
+//
+// So the seed reads REPS ONLY, and enters at the FIRST stage carrying that rep
+// target: reaching 10 at the ceiling enters at 4x10 (index 1), not at the 5x10
+// above it. It can therefore never over-call a set count the movement has not
+// actually run, and never under-call a rep target it clearly owns. Everything
+// after the seed is earned under the ladder's own prescription, where set
+// count is unambiguous because the ladder is what set it.
+function ladderSeedStage(history, mov, weight) {
+  const recent = [];
+  history.forEach(session => {
+    const m = (session.movements || []).find(x => x.name === mov.name);
+    if (!m || !m.sets || m.substituted || m.deload) return;
+    const at = m.sets.filter(s => parseFloat(s.weight) === weight);
+    if (!at.length) return;
+    recent.push({
+      ts: parseSessionDate(session.date).getTime(),
+      sets: at
+    });
+  });
+  recent.sort((a, b) => b.ts - a.ts);
+  const window = recent.slice(0, 3);
+  let best = 0;
+  window.forEach(s => {
+    const reps = s.sets.map(x => parseInt(x.reps, 10) || 0).sort((a, b) => b - a);
+    // Two sets at the rep count, so one strong opener doesn't seed the stage.
+    if (reps.length >= 2 && reps[1] > best) best = reps[1];
+  });
+  let seed = 0;
+  REP_LADDER.forEach((st, i) => {
+    if (best >= st.reps && REP_LADDER[seed].reps < st.reps) seed = i;
+  });
+  return seed;
+}
+
+// The stage a movement is on today: the seed, advanced by every session that
+// actually ran under the ladder.
+//
+// A ladder session is clean when it logged at least the stage's set count at
+// the ceiling weight with at least the stage's rep target. That test is
+// unambiguous for these sessions precisely because the ladder prescribed the
+// set count — which is why pre-ladder history is handled by the seed instead.
+//
+// INTERPRETATION, flagged: the work order says "advance one stage after two
+// clean sessions at the current stage" without saying whether they must be
+// consecutive. A non-clean session resets the count here, on the reading that
+// two clean sessions mean the stage is owned rather than occasionally reached.
+// Tell the owner if a running tally was meant instead.
+//
+// The recorded `ladderStage` is written for audit, the same way `suggested` and
+// `chipChoice` are, and is deliberately NOT trusted as the running state — the
+// stage is re-derived so a device on an older build, or a record written
+// before this phase, cannot strand a movement at a stale stage.
+function ladderStageFor(history, mov, weight) {
+  const runs = [];
+  history.forEach(session => {
+    const m = (session.movements || []).find(x => x.name === mov.name);
+    if (!m || !m.sets || m.substituted || m.deload) return;
+    if (m.ladderStage == null) return;
+    const at = m.sets.filter(s => parseFloat(s.weight) === weight);
+    if (!at.length) return;
+    runs.push({
+      ts: parseSessionDate(session.date).getTime(),
+      sets: at
+    });
+  });
+  runs.sort((a, b) => a.ts - b.ts);
+  let stage = ladderSeedStage(history, mov, weight);
+  let clean = 0;
+  runs.forEach(r => {
+    const shape = ladderStageShape(stage);
+    const made = r.sets.filter(x => (parseInt(x.reps, 10) || 0) >= shape.reps).length;
+    if (made >= shape.sets) {
+      clean++;
+      if (clean >= LADDER_CLEAN_SESSIONS) {
+        stage++;
+        clean = 0;
+      }
+    } else {
+      clean = 0;
+    }
+  });
+  return stage;
+}
+
+// The single read every ceiling-aware site goes through. Returns null for a
+// movement with load still available, so every caller can treat "no ladder" as
+// "behave exactly as before".
+function ladderFor(history, mov) {
+  if (!mov) return null;
+  const kind = ceilingKindFor(history, mov);
+  if (!kind) return null;
+  const weight = deriveCurrentWeight(history, mov);
+  if (!(weight > 0)) return null;
+  const stage = ladderStageFor(history, mov, weight);
+  return {
+    ceiling: kind,
+    weight,
+    stage,
+    shape: ladderStageShape(stage),
+    // Stage 0 is the bottom: there is no shorter prescription than 4x8, so the
+    // `down` chip there would render the same label as `hold` and do nothing —
+    // exactly the no-op star applyCeilingDowngrade exists to prevent. Below
+    // 4x8 the real escape is a lighter weight, so that is what `down` offers,
+    // and taking it drops the movement out of the ladder for the session.
+    canStepDown: stage > 0,
+    weightBelow: stepWeight(mov, weight, -1),
+    stageFor: choice => ladderStageShape(Math.max(stage + (choice === "up" ? 1 : choice === "down" ? -1 : 0), 0))
+  };
+}
+
 // THE single progression read, shared by the Block tab and the in-session
 // movement card so the two can never disagree (see `getMovementPR`, above,
 // for the rival engine this replaced).
@@ -2376,6 +2588,21 @@ function movementOutlook(history, mov, opts) {
   if (!mov) return null;
   const hold = deriveCurrentWeight(history, mov);
   if (!(hold > 0)) return null;
+  // A movement at a ceiling has a rep prescription, not a weight call. Saying
+  // "hold 50 lb" there is true and useless — it is the state the ladder exists
+  // to give somewhere to go (CHANGES-2026-12-15, Phase 1).
+  const ladder = ladderFor(history, mov);
+  if (ladder) {
+    return {
+      call: "hold",
+      hold,
+      target: hold,
+      unit: weightLabelFor(mov),
+      ladder,
+      label: `${ladder.shape.label} at ${hold} ${weightLabelFor(mov)}`,
+      color: "#185FA5"
+    };
+  }
   const call = o.call || movementSuggestion(history, mov, o.position, o.total);
   const target = call === "up" ? stepWeight(mov, hold, 1) : call === "down" ? stepWeight(mov, hold, -1) : hold;
   const unit = weightLabelFor(mov);
@@ -2458,12 +2685,18 @@ function stepWeight(mov, value, n) {
 // superset membership do.
 function buildRamp(mov, targetWeight, opts) {
   const o = opts || {};
-  const setCount = Math.max(o.setCount != null ? o.setCount : DEFAULT_SET_COUNT, 1);
+  // A rep ladder (CHANGES-2026-12-15, Phase 1) OVERRIDES the authored set
+  // count and the movement's rep target, and runs every set at the ceiling
+  // weight — there is no step below it to establish, and the whole point of
+  // the stage is the rep prescription. Passed in by the caller rather than
+  // derived here so buildRamp stays pure.
+  const ladder = o.ladder || null;
+  const setCount = Math.max(ladder ? ladder.shape.sets : o.setCount != null ? o.setCount : DEFAULT_SET_COUNT, 1);
   // Reading isSuperset off the caller rather than the movement keeps buildRamp
   // pure; useMovementPicker passes the movement's own supersetId through.
   const T = targetWeight;
   const E = stepWeight(mov, targetWeight, -1);
-  const established = o.isSuperset ? 0 : setCount >= 5 ? 2 : setCount === 4 ? 1 : 0;
+  const established = ladder ? 0 : o.isSuperset ? 0 : setCount >= 5 ? 2 : setCount === 4 ? 1 : 0;
   const shape = [];
   for (let k = 0; k < established; k++) shape.push({
     weight: E,
@@ -2475,7 +2708,7 @@ function buildRamp(mov, targetWeight, opts) {
   });
   return shape.map(s => ({
     weight: String(s.weight),
-    reps: String(mov.reps),
+    reps: String(ladder ? ladder.shape.reps : mov.reps),
     rpe: "",
     note: "",
     type: s.type
@@ -2665,7 +2898,16 @@ function ChipPicker({
   onChipTap
 }) {
   const hold = deriveCurrentWeight(history, mov);
-  const chipValues = {
+  // At a ceiling the chips are REP targets, not weights (CHANGES-2026-12-15,
+  // Phase 1). Read here rather than threaded in as a prop: ChipPicker already
+  // takes mov and history, which is everything ladderFor needs, so all three
+  // call sites stay untouched and cannot drift from each other.
+  const ladder = ladderFor(history, mov);
+  const chipValues = ladder ? {
+    down: ladder.canStepDown ? ladder.stageFor("down").label : `${ladder.weightBelow} lb`,
+    hold: ladder.stageFor("hold").label,
+    up: ladder.stageFor("up").label
+  } : {
     down: stepWeight(mov, hold, -1),
     hold,
     up: stepWeight(mov, hold, 1)
@@ -2709,7 +2951,7 @@ function ChipPicker({
       fontSize: 10,
       color: "#999"
     }
-  }, choice))), mov.steps &&
+  }, choice))), (ladder || mov.steps) &&
   /*#__PURE__*/
   /*#__PURE__*/
   React.createElement("div", {
@@ -2719,7 +2961,7 @@ function ChipPicker({
       color: "#bbb",
       marginTop: 2
     }
-  }, mov.single ? "one dumbbell, total weight" : "lb per hand"));
+  }, ladder ? `sets \u00d7 reps at ${ladder.weight} ${weightLabelFor(mov)} \u00b7 ${ladder.ceiling === "rack" ? "rack ceiling" : "practical ceiling"}` : mov.single ? "one dumbbell, total weight" : "lb per hand"));
 }
 function SetLogger({
   mov,
@@ -3033,13 +3275,37 @@ function useMovementPicker(mov, history, position, total, onChange) {
   // unlinking mid-session is picked up by the regeneration effect further
   // down without threading another prop through.
   const isSuperset = !!mov.supersetId;
-  const rampOpts = () => ({
+  // Rep ladder (CHANGES-2026-12-15, Phase 1). Null for any movement with load
+  // still available, in which case every line below behaves exactly as before.
+  // The derived stage is the prescription; `ladderStage` holds a stage the
+  // owner has deviated to with the up/down chips, and rides the same
+  // mutate-then-onChange sync as every other picker field.
+  const ladder = ladderFor(history, mov);
+  const [ladderStage, setLadderStage] = useState(mov._ladderStage != null ? mov._ladderStage : null);
+  useEffect(() => {
+    mov._ladderStage = ladderStage;
+    mov._ceiling = ladder ? ladder.ceiling : undefined;
+    if (onChange) onChange();
+  }, [ladderStage]);
+  const ladderAt = (stage, weight) => {
+    if (!ladder) return null;
+    // Backing off the weight leaves the ladder for the session: the stage's
+    // whole meaning is "this many sets of this many reps AT the ceiling".
+    if (weight != null && weight !== ladder.weight) return null;
+    if (stage == null) return null;
+    return {
+      ...ladder,
+      shape: ladderStageShape(stage)
+    };
+  };
+  const rampOpts = (stage, weight) => ({
     setCount: setCountFor(mov),
-    isSuperset
+    isSuperset,
+    ladder: ladderAt(stage !== undefined ? stage : ladderStage, weight)
   });
   const [plannedSets, setPlannedSets] = useState(() => {
     if (mov._targetWeight == null) return [];
-    const planned = buildRamp(mov, mov._targetWeight, rampOpts());
+    const planned = buildRamp(mov, mov._targetWeight, rampOpts(mov._ladderStage, mov._targetWeight));
     const prior = mov._loggedSets || [];
     if (prior.length === 0) return planned.map(s => ({
       ...s,
@@ -3086,8 +3352,8 @@ function useMovementPicker(mov, history, position, total, onChange) {
   // switchable while no set has been logged; once any set carries logged
   // data, switching requires an explicit confirm — the ramp regenerates
   // around the new target, but logged sets are kept, not discarded.
-  const applyTarget = (choice, newWeight) => {
-    const ramp = buildRamp(mov, newWeight, rampOpts());
+  const applyTarget = (choice, newWeight, stage) => {
+    const ramp = buildRamp(mov, newWeight, rampOpts(stage, newWeight));
     const prior = plannedSets.filter(s => s.logged);
     const merged = ramp.map((s, i) => {
       const match = prior[i];
@@ -3109,11 +3375,28 @@ function useMovementPicker(mov, history, position, total, onChange) {
     mov._suggested = suggested;
     setChipChoice(choice);
     setTargetWeight(newWeight);
+    if (stage !== undefined) setLadderStage(stage);
     setPlannedSets(merged);
     if (onChange) onChange();
   };
   const handleChipTap = choice => {
     if (choice === chipChoice) return;
+    // At a ceiling the weight is fixed and the chips step the REP stage
+    // instead; everything downstream (confirm, ramp regeneration, logged-set
+    // preservation, persistence) is the same code path.
+    if (ladder) {
+      const steppingOffTheBottom = choice === "down" && !ladder.canStepDown;
+      if (done) {
+        const ok = window.confirm(steppingOffTheBottom ? "Dropping the weight regenerates today's sets. Logged sets are kept, not discarded. Continue?" : "Changing the rep target regenerates today's sets. Logged sets are kept, not discarded. Continue?");
+        if (!ok) return;
+      }
+      if (steppingOffTheBottom) {
+        applyTarget(choice, ladder.weightBelow, null);
+        return;
+      }
+      applyTarget(choice, ladder.weight, ladder.stageFor(choice).stage);
+      return;
+    }
     const hold = deriveCurrentWeight(history, mov);
     const newWeight = choice === "hold" ? hold : stepWeight(mov, hold, choice === "up" ? 1 : -1);
     if (done) {
@@ -3196,7 +3479,7 @@ function useMovementPicker(mov, history, position, total, onChange) {
         const lastWeight = working.length ? working[working.length - 1].weight : targetWeight;
         return [...prev, {
           weight: String(lastWeight),
-          reps: String(mov.reps),
+          reps: String(ladder && ladderStage != null ? ladderStageShape(ladderStage).reps : mov.reps),
           rpe: "",
           note: "",
           type: "W",
@@ -3237,7 +3520,9 @@ function useMovementPicker(mov, history, position, total, onChange) {
     handleSetWeight,
     substituted,
     deload,
-    handleUnavailable
+    handleUnavailable,
+    ladder,
+    ladderStage
   };
 }
 function MovementRow({
@@ -4605,6 +4890,8 @@ function SessionScreen({
       blockMov._skipReason = dm.skipReason || "";
       blockMov._substituted = dm.substituted || false;
       blockMov._deload = dm.deload || false;
+      blockMov._ladderStage = dm.ladderStage != null ? dm.ladderStage : null;
+      blockMov._ceiling = dm.ceiling || undefined;
       blockMov._swappedFor = dm.swappedFor || "";
       return {
         ...blockMov,
@@ -4885,7 +5172,11 @@ function SessionScreen({
       skipReason: m._skipped ? m._skipReason || "" : undefined,
       substituted: m._substituted || undefined,
       deload: m._deload || undefined,
-      swappedFor: m._swappedFor || undefined
+      swappedFor: m._swappedFor || undefined,
+      // Stage 0 is a real stage and falsy, so this tests for null rather
+      // than truthiness — the usual `|| undefined` would drop it.
+      ladderStage: m._ladderStage != null ? m._ladderStage : undefined,
+      ceiling: m._ceiling || undefined
     })).filter(m => m.sets.length > 0 || m.note || m.skipped);
     const formattedDate = new Date(sessionDate + "T12:00:00").toLocaleDateString("en-US", {
       month: "short",
@@ -5276,7 +5567,7 @@ function SessionScreen({
   // resumed light day comes back marked without a second field to keep in
   // step with it.
   const lightDay = sessionMovements.some(m => m._deload);
-  const plannedSetTotal = sessionMovements.reduce((a, m) => a + (m._skipped ? 0 : setCountFor(m)), 0);
+  const plannedSetTotal = sessionMovements.reduce((a, m) => a + (m._skipped ? 0 : plannedSetCountFor(history, m)), 0);
   // Live timer readout. timerNow is only a re-render trigger; the elapsed
   // time is always recomputed from the wall clock (see the Session timer
   // helpers) so a backgrounded PWA doesn't under-count.

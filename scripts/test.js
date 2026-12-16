@@ -397,4 +397,18 @@ check("26. session screen chrome (test-session-chrome.js)", () => {
   );
 });
 
+// Check #27 — Rep ladder at a ceiling. Ceiling detection already refused an
+// `up` chip at the top of the rack, but "no increase offered" is not a
+// progression: DB Row logged 50x8,8,8,8 four sessions running with nothing to
+// aim at. At a ceiling the chips become rep targets. The enrolled roster is
+// asserted as an invariant rather than a frozen list, since the owner training
+// is what changes it.
+check("27. rep ladder at a ceiling (test-rep-ladder.js)", () => {
+  execFileSync(
+    process.execPath,
+    [path.join(repoRoot, "scripts", "test-rep-ladder.js")],
+    { stdio: "pipe" },
+  );
+});
+
 process.exit(failed ? 1 : 0);

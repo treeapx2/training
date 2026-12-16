@@ -310,6 +310,18 @@ async function checkADeloadDoesNotLowerTheBaseline() {
   const history = stored.history || [];
   if (history.length < 20) throw new Error("expected the committed log to be loaded");
 
+  // The synthetic sessions below must be strictly NEWER than everything in the
+  // log, or they do not fill the three-session window and the fixture stops
+  // testing anything. They were hardcoded to Dec 11-13 2026, which held until
+  // a real Dec 13 2026 legs session synced in and tied with them -- the same
+  // class of staleness as a frozen assertion. Dated off the log instead, so a
+  // future sync cannot quietly hollow this check out.
+  const newestTs = history.reduce((a, s) => Math.max(a, new Date(s.date).getTime() || 0), 0);
+  const dayAfter = (n) => {
+    const d = new Date(newestTs + n * 86400000);
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  };
+
   const legs = srcMovements("legs");
   let checked = 0;
   let demonstrated = 0;
@@ -325,7 +337,7 @@ async function checkADeloadDoesNotLowerTheBaseline() {
       id: 900000 + n,
       type: "legs",
       label: "Legs",
-      date: `Dec ${10 + n}, 2026`,
+      date: dayAfter(n),
       movements: [
         {
           name,

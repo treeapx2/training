@@ -279,13 +279,56 @@ async function checkAgainstRealHistory() {
   // been broken yet" into a test, and broke when the feature worked. The
   // plateau RULE is pinned by checkRpe8PlateauSuggestsUp above, on a synthetic
   // fixture that can't go stale.
+  // A FROZEN derived weight goes stale the same way a frozen suggestion does,
+  // and did: this asserted Calf Raise derives 45, which was right until the
+  // owner hit 50x15x3 on Dec 13 2026 — the 15-rep floor at 50 the baseline had
+  // been waiting for. The test broke because the lift progressed, which is not
+  // a defect to catch.
+  //
+  // So the assertion is the DIRECTIONAL guarantee Phase 4 actually makes: a
+  // baseline is never lower than the best weight the movement has worked to its
+  // rep floor in either window. Stated as a lower bound, progression can only
+  // make it more true, while both original bugs still fail it — Calf Raise
+  // deriving 40 against a qualifying 45 superset round, and Hammer Curl
+  // deriving 15 against a qualifying solo 25.
+  const bestQualifying = (name, reps) => {
+    const floorReps = Math.max(reps - 2, 1);
+    const rows = [];
+    history.forEach((session) => {
+      const m = (session.movements || []).find((x) => x.name === name);
+      if (!m || !m.sets || !m.sets.length) return;
+      if (m.substituted || m.deload) return;
+      const sets = m.sets.filter((x) => parseFloat(x.weight) > 0);
+      if (!sets.length) return;
+      const top = Math.max(...sets.map((x) => parseFloat(x.weight)));
+      const first = sets.find((x) => parseFloat(x.weight) === top);
+      rows.push({
+        ts: new Date(session.date).getTime(),
+        top,
+        reps: parseInt(first.reps, 10) || 0,
+        inSuperset: !!m.supersetId,
+      });
+    });
+    rows.sort((a, b) => b.ts - a.ts);
+    // The two windows are scored separately on purpose — that separation is
+    // the thing under test (see deriveCurrentWeight's own note on why a single
+    // max over the last three sessions of any kind is not sufficient).
+    const bestOf = (list) => {
+      const q = list.slice(0, 3).filter((r) => r.reps >= floorReps).map((r) => r.top);
+      return q.length ? Math.max(...q) : 0;
+    };
+    return Math.max(
+      bestOf(rows.filter((r) => !r.inSuperset)),
+      bestOf(rows.filter((r) => r.inSuperset)),
+    );
+  };
   const expected = [
-    // Superset rounds must never lower a baseline: both of these live in a
-    // pair and would otherwise derive from weight-matched sub-maximal work.
-    { name: "Hammer Curl", reps: 10, steps: true, current: "20 lb", derived: 25 },
-    { name: "Goblet Squat", reps: 10, steps: true, current: "50 lb", derived: 50 },
+    // All three live in a pre-seeded pair and would otherwise derive from
+    // weight-matched sub-maximal work.
+    { name: "Hammer Curl", reps: 10, steps: true, current: "20 lb" },
+    { name: "Goblet Squat", reps: 10, steps: true, current: "50 lb" },
     // Phase 4: was deriving 40 with a `down` suggestion off stale solo data.
-    { name: "Calf Raise", reps: 15, increment: 5, current: "45 lb", derived: 45, notSuggested: "down" },
+    { name: "Calf Raise", reps: 15, increment: 5, current: "45 lb", notSuggested: "down" },
   ];
   expected.forEach((e) => {
     const mov = {
@@ -294,20 +337,26 @@ async function checkAgainstRealHistory() {
       current: e.current,
       ...(e.steps ? { steps: window.DUMBBELL_STEPS } : { increment: e.increment }),
     };
-    if (e.derived != null) {
-      const got = window.deriveCurrentWeight(history, mov);
-      if (got !== e.derived) {
-        throw new Error(`${e.name}: expected derived ${e.derived} against real history, got ${got}`);
-      }
+    const floorBound = bestQualifying(e.name, e.reps);
+    if (!(floorBound > 0)) {
+      throw new Error(`${e.name}: no qualifying session in the log, so this proves nothing`);
+    }
+    const got = window.deriveCurrentWeight(history, mov);
+    if (got < floorBound) {
+      throw new Error(
+        `${e.name}: derived ${got} against real history, below the ${floorBound} it has already worked to its rep floor`,
+      );
     }
     if (e.notSuggested != null) {
-      const got = window.suggestChip(history, e.name, e.reps);
-      if (got === e.notSuggested) {
+      const call = window.suggestChip(history, e.name, e.reps);
+      if (call === e.notSuggested) {
         throw new Error(`${e.name}: must never suggest ${e.notSuggested} against real history`);
       }
     }
   });
-  console.log("PASS: against the committed log — Hammer Curl 25, Goblet Squat 50, Calf Raise 45 and never down");
+  console.log(
+    "PASS: against the committed log — no baseline sits below a weight already worked to its rep floor, Calf Raise never down",
+  );
   if (errors.length) throw new Error("jsdom errors: " + errors.join("; "));
   window.close();
 }
