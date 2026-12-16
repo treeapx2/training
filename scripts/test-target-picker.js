@@ -498,6 +498,83 @@ async function checkOneProgressionEngine() {
   window.close();
 }
 
+// Block's coach prose is collapsed (CHANGES-2026-12-16, Phase 2). Every
+// movement's full `target` string used to render expanded on the tab — Leg
+// Curl alone runs fourteen lines, and the owner said on 8/9 that he does not
+// read them, which is what the chip picker was built to fix. The decision
+// line was already rendered correctly at the foot of each row; that IS the
+// row now, and the existing disclosure opens the prose.
+async function checkBlockProseIsCollapsed() {
+  const hist = JSON.parse(fs.readFileSync(path.join(repoRoot, "sessions.json"), "utf8"));
+  const { window, errors } = await mount(hist);
+  const sleep = (ms) => new Promise((r) => window.setTimeout(r, ms));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+  click(Array.from(window.document.querySelectorAll("button")).find((b) => b.textContent.trim() === "Block"));
+  await sleep(200);
+
+  // A distinctive phrase from one authored target, long enough that it cannot
+  // appear by accident. Read from the source rather than hardcoded, so
+  // re-authoring the prose does not silently void the check.
+  const src = fs.readFileSync(path.join(repoRoot, "src/app.jsx"), "utf8");
+  const legCurl = /\{ name: "Leg Curl",[^}]*?target: "([^"]+)"/.exec(src);
+  if (!legCurl) throw new Error("could not read Leg Curl's authored target out of the source");
+  const probe = legCurl[1].slice(0, 40);
+  if (probe.length < 20) throw new Error("Leg Curl's target is too short to probe with");
+
+  // Scoped to #root, not body: the app's three <script> blocks live in the
+  // body, so body.textContent contains the ENTIRE source — every authored
+  // target string included — and any probe for rendered prose matches there
+  // whether or not it is on screen.
+  const text = () => window.document.getElementById("root").textContent;
+  if (text().includes(probe)) {
+    throw new Error("Block renders the coach prose on the collapsed row");
+  }
+
+  // What the row MUST still carry: name, derived weight, best, and the
+  // decision. Those four are the row; the prose is not.
+  const rows = Array.from(window.document.querySelectorAll("div")).filter(
+    (d) =>
+      (d.getAttribute("style") || "").includes("cursor: pointer") &&
+      d.textContent.includes("Leg Curl"),
+  );
+  const row = rows[rows.length - 1];
+  if (!row) throw new Error("no Leg Curl row on the Block tab");
+  const rowText = row.textContent.replace(/\s+/g, " ");
+  if (!/best: /.test(rowText)) throw new Error(`the collapsed row lost its best lift: ${rowText}`);
+  if (!/(hold|ready to test|back off|\u00d7)/.test(rowText)) {
+    throw new Error(`the collapsed row lost its decision line: ${rowText}`);
+  }
+  if (!/\d+ lb/.test(rowText)) throw new Error(`the collapsed row lost its weight: ${rowText}`);
+  console.log("PASS: a Block row is name, weight, best and the decision — not the prose");
+
+  click(row);
+  await sleep(250);
+  if (!text().includes(probe)) {
+    throw new Error("expanding a Block movement does not reveal its coach prose");
+  }
+  console.log("PASS: the existing disclosure opens the full target prose");
+
+  // Collapsed is the DEFAULT, and only one movement opens at a time, so the
+  // tab cannot drift back to rendering every string at once.
+  let open = 0;
+  const allProse = [];
+  ["legs", "push", "pull"].forEach((type) => {
+    const block = new RegExp(`\\b${type}: \\{[\\s\\S]*?movements: \\[([\\s\\S]*?)\\n      \\]`).exec(src);
+    [...block[1].matchAll(/target: "([^"]+)"/g)].forEach((m) => allProse.push(m[1].slice(0, 40)));
+  });
+  if (allProse.length < 15) throw new Error(`only found ${allProse.length} authored targets to check`);
+  allProse.forEach((pr) => {
+    if (text().includes(pr)) open++;
+  });
+  if (open !== 1) {
+    throw new Error(`${open} movements' prose is on screen with one expanded — expected exactly 1`);
+  }
+  console.log(`PASS: 1 of ${allProse.length} authored targets is on screen when one movement is open`);
+  if (errors.length) throw new Error("jsdom errors: " + errors.join("; "));
+  window.close();
+}
+
 // A collapsed movement card used to print BLOCK.current on its face: a
 // hand-authored string that goes stale between coach updates. On Dec 6 2026
 // Seated Row's card read "135 lb" while its own chips offered 150 / 165 / 180.
@@ -552,6 +629,7 @@ async function main() {
   await checkCeilingDowngrade();
   await checkFinishPersistsTargetPickerFields();
   await checkOneProgressionEngine();
+  await checkBlockProseIsCollapsed();
   await checkCardFaceShowsTheDerivedWeight();
   console.log("ALL PASS");
 }

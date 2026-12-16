@@ -6891,15 +6891,6 @@ function BlockScreen({ history }) {
                       >
                         {m.name}
                       </div>
-                      <div
-                        style={{
-                          fontSize: 11,
-                          color: "#999",
-                          marginTop: 2,
-                        }}
-                      >
-                        {m.target}
-                      </div>
                       {outlook && (
                         /*#__PURE__*/ <div
                           style={{
@@ -6965,6 +6956,18 @@ function BlockScreen({ history }) {
                         paddingBottom: 8,
                       }}
                     >
+                      {m.target && (
+                        /*#__PURE__*/ <div
+                          style={{
+                            fontSize: 11,
+                            color: "#777",
+                            lineHeight: 1.5,
+                            marginBottom: 10,
+                          }}
+                        >
+                          {m.target}
+                        </div>
+                      )}
                       <MovementChart data={chartData} color={s.color} />
                     </div>
                   )}
