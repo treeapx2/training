@@ -223,6 +223,132 @@ async function checkFinishPersistsTargetPickerFields() {
   window.close();
 }
 
+// THE WEIGHT ACTUALLY LIFTED, when it differs from the chip tapped
+// (CHANGES-2026-12-15, Phase 3). 7 of 51 "accepted" suggestions in the Nov 15
+// - Dec 13 window were never lifted at their target -- Rope Pushdown on 11/27
+// tapped 52.5 and then worked 47.5 -- so recorded acceptance was 75% against a
+// real 65%. targetWeight recorded the decision and the sets recorded the
+// session, but nothing recorded the gap.
+//
+// Recorded ONLY on divergence, so an ordinary record is unchanged -- asserted
+// in both directions here, since a field that is always written would make the
+// acceptance figure just as useless in the other direction.
+async function checkTheWeightActuallyLiftedIsRecorded() {
+  const { window, errors } = await mount(null);
+  const sleep = (ms) => new Promise((r) => window.setTimeout(r, ms));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  const byText = (tag, text) =>
+    Array.from(window.document.querySelectorAll(tag)).find((b) => b.textContent.trim() === text);
+  const setValue = (el, v) => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    setter.call(el, v);
+    el.dispatchEvent(new window.Event("input", { bubbles: true }));
+  };
+
+  click(byText("button", "Legs"));
+  await sleep(30);
+  const header = Array.from(window.document.querySelectorAll("div")).find((d) => d.textContent.trim() === "Leg Press");
+  let node = header;
+  while (node && !(node.getAttribute("style") || "").includes("cursor: pointer")) node = node.parentElement;
+  click(node);
+  await sleep(30);
+  click(byText("button", "185 \u2605"));
+  await sleep(40);
+
+  // Tap 185, then hand-edit every set down to 170 and log one -- the Rope
+  // Pushdown 11/27 shape.
+  const card = node.parentElement;
+  const inputs = Array.from(card.querySelectorAll('input[type="number"]'));
+  for (let i = 0; i < inputs.length; i += 3) setValue(inputs[i], "170");
+  await sleep(30);
+  const rpe = card.querySelectorAll('input[type="number"]')[2];
+  setValue(rpe, "7");
+  await sleep(20);
+  rpe.dispatchEvent(new window.Event("focusout", { bubbles: true }));
+  await sleep(40);
+  click(byText("button", "finish session"));
+  await sleep(100);
+
+  const stored = JSON.parse(window.localStorage.getItem("at_workout_stable") || "{}");
+  const legPress = stored.history[0].movements.find((m) => m.name === "Leg Press");
+  if (legPress.targetWeight !== "185") {
+    throw new Error(`expected the tapped chip to still record targetWeight 185, got ${legPress.targetWeight}`);
+  }
+  if (legPress.workedWeight !== "170") {
+    throw new Error(
+      `expected workedWeight '170' when 185 was tapped and 170 lifted, got ${JSON.stringify(legPress.workedWeight)}`,
+    );
+  }
+  if (errors.length) throw new Error("jsdom errors: " + errors.join("; "));
+  console.log("PASS: tapping 185 and working 170 records workedWeight 170 alongside targetWeight 185");
+  window.close();
+}
+
+// ...and the other direction: a session worked at the weight that was tapped
+// must NOT carry the field, or every record would look like a divergence.
+async function checkNoDivergenceRecordsNothing() {
+  const { window, errors } = await mount(null);
+  const sleep = (ms) => new Promise((r) => window.setTimeout(r, ms));
+  const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  const byText = (tag, text) =>
+    Array.from(window.document.querySelectorAll(tag)).find((b) => b.textContent.trim() === text);
+  const setValue = (el, v) => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    setter.call(el, v);
+    el.dispatchEvent(new window.Event("input", { bubbles: true }));
+  };
+
+  // A ramp's FIRST row sits at the established weight (Leg Press: 170, 170,
+  // 185, 185, 185), so a session that reaches its target logs a set at row 3.
+  // Reading the modal weight instead of the heaviest called exactly this --
+  // an ordinary complete session -- a divergence.
+  click(byText("button", "Legs"));
+  await sleep(30);
+  const header = Array.from(window.document.querySelectorAll("div")).find((d) => d.textContent.trim() === "Leg Press");
+  let node = header;
+  while (node && !(node.getAttribute("style") || "").includes("cursor: pointer")) node = node.parentElement;
+  click(node);
+  await sleep(30);
+  click(byText("button", "185 \u2605"));
+  await sleep(40);
+
+  const card = node.parentElement;
+  const inputs = Array.from(card.querySelectorAll('input[type="number"]'));
+  if (Number(inputs[0].value) !== 170 || Number(inputs[6].value) !== 185) {
+    throw new Error(
+      `expected the ramp to open 170/.../185, got ${inputs[0].value} and ${inputs[6].value}`,
+    );
+  }
+  // Log one established set AND one at the target, which is what a real
+  // session in progress looks like.
+  [2, 8].forEach((i) => {
+    setValue(card.querySelectorAll('input[type="number"]')[i], "7");
+    card.querySelectorAll('input[type="number"]')[i].dispatchEvent(
+      new window.Event("focusout", { bubbles: true }),
+    );
+  });
+  await sleep(60);
+  click(byText("button", "finish session"));
+  await sleep(100);
+
+  const stored = JSON.parse(window.localStorage.getItem("at_workout_stable") || "{}");
+  const legPress = stored.history[0].movements.find((m) => m.name === "Leg Press");
+  if (legPress.workedWeight !== undefined) {
+    throw new Error(
+      `a session that reached the weight tapped must record no workedWeight, got ${JSON.stringify(legPress.workedWeight)}`,
+    );
+  }
+  if (window.workedWeightFrom([{ weight: "170" }, { weight: "170" }, { weight: "185" }]) !== 185) {
+    throw new Error("workedWeightFrom must return the heaviest logged weight, not the modal one");
+  }
+  if (window.workedWeightFrom([]) !== null) {
+    throw new Error("no logged sets means no worked weight");
+  }
+  if (errors.length) throw new Error("jsdom errors: " + errors.join("; "));
+  console.log("PASS: a session that reaches the weight tapped records no workedWeight");
+  window.close();
+}
+
 // "should be no up rec when we hit max available weight" (DB Row, Oct 5 2026).
 // stepWeight clamps at the end of a steps array, so at the rack ceiling the
 // `up` chip shows the same number as `hold` and the star points at a no-op.
@@ -417,6 +543,8 @@ async function checkCardFaceShowsTheDerivedWeight() {
 }
 
 async function main() {
+  await checkTheWeightActuallyLiftedIsRecorded();
+  await checkNoDivergenceRecordsNothing();
   await checkRampShape();
   await checkDeriveCurrentWeightAndSetCount();
   await checkSuggestionRules();

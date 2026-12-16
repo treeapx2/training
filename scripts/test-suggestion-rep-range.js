@@ -373,8 +373,65 @@ async function checkConfiguredRepsAreReachable() {
   window.close();
 }
 
+// ONE QUALIFYING SET IS NOT AN `UP` (CHANGES-2026-12-15, Phase 3).
+//
+// Over Nov 15 - Dec 13 six of the seven `up` stars came from a session where
+// only the FIRST set at the top weight reached 10 reps, and both `up` chips
+// the owner took went on to fail at RPE 9 and come back down the session
+// after -- Skull Crusher ("25 is too heavy") and Rope Pushdown (52.5x8,8,4).
+// A single qualifying set means the weight is AT its limit, not past it.
+//
+// The negative control is the point of this check: the identical sessions
+// with every top-weight set at 10 MUST produce `up`, or the fixture would
+// pass for the wrong reason (any rule that never says up would satisfy it).
+async function checkOneQualifyingSetIsNotAnUp() {
+  const { window } = await mount();
+  // Two clean-looking sessions at the same weight and a comfortable RPE: the
+  // shape that used to earn an `up` off its first set alone.
+  const shortfall = [
+    session("Aug 4, 2026", 135, 10, 6, 4, { reps: 7, rpe: 7 }),
+    session("Aug 11, 2026", 135, 10, 6, 4, { reps: 6, rpe: 7 }),
+  ];
+  const call = window.suggestChip(shortfall, "Chest Press", 10);
+  if (call === "up") {
+    throw new Error(
+      "a session whose first top-weight set hits 10 and whose remaining sets fall short must not suggest up",
+    );
+  }
+  // It must still clear the floor -- this is about withholding an increase,
+  // not about reading a good session as a failure.
+  if (call === "down") {
+    throw new Error(`expected the shortfall fixture to hold, not to read as a failure (got ${call})`);
+  }
+  const sums = window.movementSessionSummaries(shortfall, "Chest Press", 10);
+  if (sums[0].hitTarget) {
+    throw new Error("a session with a short second set at the top weight must not score as hitTarget");
+  }
+  if (!sums[0].hitFloor) {
+    throw new Error("hitFloor still reads the FIRST set, so this session must clear the floor");
+  }
+
+  // NEGATIVE CONTROL: every top-weight set at target, same weight, same RPE.
+  const clean = [
+    session("Aug 4, 2026", 135, 10, 6, 4, { reps: 10, rpe: 7 }),
+    session("Aug 11, 2026", 135, 10, 6, 4, { reps: 10, rpe: 7 }),
+  ];
+  const cleanCall = window.suggestChip(clean, "Chest Press", 10);
+  if (cleanCall !== "up") {
+    throw new Error(
+      `the control (every top-weight set at 10) must still suggest up, got ${cleanCall} -- ` +
+        "without this the shortfall assertion proves nothing",
+    );
+  }
+  console.log(
+    `PASS: one qualifying top-weight set yields ${call}, while every set at target still yields up`,
+  );
+  window.close();
+}
+
 async function main() {
   await checkChestPressFixtureYieldsHoldNotDown();
+  await checkOneQualifyingSetIsNotAnUp();
   await checkConfiguredRepsAreReachable();
   await checkFreshJumpInConsolidationRangeYieldsHold();
   await checkSameShortfallWithoutAJumpYieldsDown();

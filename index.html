@@ -330,8 +330,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 // see build.js) so a stale cached build is identifiable on the device
 // instead of silently running fixed-but-not-yet-deployed code.
 const BUILD_INFO = {
-  sha: "8daee0a",
-  builtAt: "2026-12-16T14:11:04.526Z"
+  sha: "532f9ac",
+  builtAt: "2026-12-16T14:20:26.136Z"
 };
 function formatBuildStamp() {
   const d = new Date(BUILD_INFO.builtAt);
@@ -632,6 +632,31 @@ function hasCardioData(cardio) {
 // the inconsistent shape (the Sep 8 one is on the phone, not yet synced here)
 // display and chart correctly without being rewritten. sessions.json is never
 // migrated.
+// THE WEIGHT ACTUALLY LIFTED, when it differs from the chip that was tapped
+// (CHANGES-2026-12-15, Phase 3).
+//
+// From the Nov 15 - Dec 13 review: 7 of the 51 "accepted" suggestions were
+// never lifted at their target, so real chip acceptance is 65% rather than the
+// 75% the records imply. Rope Pushdown on 11/27 is the shape of it — the 52.5
+// chip was tapped and then 47.5 was worked. `targetWeight` records the
+// decision and the sets record the session, but nothing recorded the gap, so
+// the suggestion engine could not be evaluated honestly.
+//
+// The HEAVIEST logged weight, not the modal one. The question this field
+// answers is "was the weight that was tapped actually lifted", and a two-weight
+// ramp logs more sets at the established weight than at the target on a 4-set
+// movement — so the modal reading called an ordinary complete session a
+// divergence. The heaviest set is the one that settles it: reach the planned
+// weight and there is nothing to record.
+function workedWeightFrom(sets) {
+  let top = null;
+  (sets || []).forEach(st => {
+    const w = parseFloat(st.weight);
+    if (!(w > 0)) return;
+    if (top == null || w > top) top = w;
+  });
+  return top;
+}
 function cardioForRecord(cardio) {
   if (!cardio || !cardio.skipped) return cardio;
   return {
@@ -1325,6 +1350,38 @@ function buildHandoff(history) {
     lines.push("\nSWAPS (all-time, equipment unavailable):");
     swapEntries.forEach(([pair, count]) => lines.push(`  ${pair}: ${count}×`));
   }
+  // CHIP ACCEPTANCE (CHANGES-2026-12-15, Phase 3). Every record has carried
+  // `suggested` and `chipChoice` since Aug 10 2026 precisely so suggestion
+  // quality is auditable, and the Nov 15 - Dec 13 review found the raw figure
+  // overstates agreement: 7 of 51 "accepted" suggestions were never lifted at
+  // their target. `workedWeight` closes that gap, so both numbers are printed
+  // and the second is the honest one.
+  //
+  // Only records written since this phase carry workedWeight, so the "not
+  // lifted" count starts at zero and grows. Said outright rather than left to
+  // look like a clean bill of health.
+  let suggestedCount = 0;
+  let takenCount = 0;
+  let notLifted = 0;
+  let measurable = 0;
+  history.forEach(h => {
+    h.movements.forEach(m => {
+      if (!m.suggested || !m.chipChoice) return;
+      suggestedCount++;
+      const taken = m.suggested === m.chipChoice;
+      if (taken) takenCount++;
+      if (m.ladderStage != null) return; // a rep stage has no weight to diverge
+      measurable++;
+      if (taken && m.workedWeight) notLifted++;
+    });
+  });
+  if (suggestedCount) {
+    const pct = n => Math.round(n / suggestedCount * 100);
+    lines.push("\nCHIP ACCEPTANCE:");
+    lines.push(`  ${takenCount}/${suggestedCount} suggestions taken (${pct(takenCount)}%)`);
+    lines.push(`  of those, ${notLifted} were never lifted at the weight tapped` + ` — real acceptance ${pct(takenCount - notLifted)}%`);
+    lines.push(`  (divergence is recorded from 12/15/2026 on; ${measurable} records can show it)`);
+  }
   // Cardio trend, grouped by machine (see CHANGES.md Aug 19 2026, Phase 6)
   // — "the coach has been reading it out of session notes." The signal
   // that matters is output at a given RPE, so each line carries
@@ -1361,6 +1418,9 @@ function buildHandoff(history) {
           if (s.note) l += ` — ${s.note}`;
           lines.push(l);
         });
+        if (m.workedWeight && m.targetWeight) {
+          lines.push(`    (tapped ${m.targetWeight}, worked ${m.workedWeight})`);
+        }
         if (m.note) lines.push(`    note: ${m.note}`);
       });
       if (hasCardioData(h.cardio)) lines.push(`  Cardio: ${formatCardio(h.cardio)}`);
@@ -2021,9 +2081,27 @@ function movementSessionSummaries(history, movName, targetReps) {
     // clean pass; scoring the session by the worst of the two (as the old
     // max-across-topSets logic did) is what produced the wrong "down" call
     // the owner had to override.
-    const topSet = scored.find(s => parseFloat(s.weight) === topWeight);
+    const topSets = scored.filter(s => parseFloat(s.weight) === topWeight);
+    const topSet = topSets[0];
     const topReps = parseInt(topSet.reps, 10) || 0;
     const topRpe = parseFloat(topSet.rpe) || 0;
+    // An `up` NEEDS MORE THAN THE FIRST SET (CHANGES-2026-12-15, Phase 3).
+    //
+    // Scoring the session on its first top-weight set is right for avoiding a
+    // `down` — a second set falling off is fatigue, not evidence the weight
+    // failed, which is the whole point of the Chest Press Aug 11 fixture. It
+    // is the wrong bar for suggesting an INCREASE. Over Nov 15 - Dec 13, six
+    // of the seven `up` stars came from a session where only the first set at
+    // the top weight reached 10 reps, and both `up` chips the owner took went
+    // on to fail at RPE 9 and come back down the session after: Skull Crusher
+    // ("25 is too heavy") and Rope Pushdown (52.5x8,8,4).
+    //
+    // One qualifying set means the weight is AT its limit, not past it. So
+    // `hitTarget` — which gates every path to `up` and nothing else — now
+    // requires the target rep count on every working set at the top weight.
+    // `hitFloor` still reads the first set alone, so none of the `down`
+    // scoring moves.
+    const allTopSetsHitTarget = topSets.every(st => (parseInt(st.reps, 10) || 0) >= targetReps);
     out.push({
       date: session.date,
       ts: parseSessionDate(session.date).getTime(),
@@ -2042,10 +2120,12 @@ function movementSessionSummaries(history, movName, targetReps) {
       // A working set is "successful" once it reaches the rep range's
       // lower bound (target - 2), not only the exact target rep count —
       // 8 reps at a 10-rep target is a pass, not a miss (Phase 7).
-      // hitTarget is kept separately (exact target reps) since the "up"
-      // suggestion is intentionally stricter than a plain pass.
-      hitTarget: topReps >= targetReps,
+      // hitTarget is kept separately since the "up" suggestion is
+      // intentionally stricter than a plain pass — and stricter again since
+      // Phase 3: EVERY set at the top weight, not just the first.
+      hitTarget: allTopSetsHitTarget,
       hitFloor: topReps >= floorReps,
+      topSetCount: topSets.length,
       topRpe,
       totalSets: mov.sets.length,
       inSuperset
@@ -5159,25 +5239,33 @@ function SessionScreen({
   };
   const finish = () => {
     const s = BLOCK.sessions[active];
-    const movements = sessionMovements.map(m => ({
-      name: m.name,
-      sets: m._loggedSets || [],
-      note: m._exerciseNote || "",
-      order: sessionMovements.indexOf(m),
-      targetWeight: m._targetWeight != null ? String(m._targetWeight) : undefined,
-      chipChoice: m._chipChoice || undefined,
-      suggested: m._suggested || undefined,
-      supersetId: m.supersetId || undefined,
-      skipped: m._skipped || undefined,
-      skipReason: m._skipped ? m._skipReason || "" : undefined,
-      substituted: m._substituted || undefined,
-      deload: m._deload || undefined,
-      swappedFor: m._swappedFor || undefined,
-      // Stage 0 is a real stage and falsy, so this tests for null rather
-      // than truthiness — the usual `|| undefined` would drop it.
-      ladderStage: m._ladderStage != null ? m._ladderStage : undefined,
-      ceiling: m._ceiling || undefined
-    })).filter(m => m.sets.length > 0 || m.note || m.skipped);
+    const movements = sessionMovements.map(m => {
+      // What was actually worked, recorded only when it differs from the chip
+      // (see workedWeightFrom) — so an untouched record stays exactly as it was.
+      const planned = m._targetWeight != null ? Number(m._targetWeight) : null;
+      const worked = workedWeightFrom(m._loggedSets);
+      const divergedWeight = worked != null && planned != null && worked !== planned ? String(worked) : undefined;
+      return {
+        name: m.name,
+        sets: m._loggedSets || [],
+        note: m._exerciseNote || "",
+        order: sessionMovements.indexOf(m),
+        targetWeight: m._targetWeight != null ? String(m._targetWeight) : undefined,
+        chipChoice: m._chipChoice || undefined,
+        suggested: m._suggested || undefined,
+        supersetId: m.supersetId || undefined,
+        skipped: m._skipped || undefined,
+        skipReason: m._skipped ? m._skipReason || "" : undefined,
+        substituted: m._substituted || undefined,
+        deload: m._deload || undefined,
+        swappedFor: m._swappedFor || undefined,
+        // Stage 0 is a real stage and falsy, so this tests for null rather
+        // than truthiness — the usual `|| undefined` would drop it.
+        ladderStage: m._ladderStage != null ? m._ladderStage : undefined,
+        ceiling: m._ceiling || undefined,
+        workedWeight: divergedWeight
+      };
+    }).filter(m => m.sets.length > 0 || m.note || m.skipped);
     const formattedDate = new Date(sessionDate + "T12:00:00").toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
