@@ -495,6 +495,23 @@ built for it**. Both say so in their own `target` prose. Worth remembering
 that the next rack step for either is 20, a 33% jump — the rack simply has no
 rung there.
 
+**Lowering a rep target widens what counts as established** (Dec 17 2026,
+Phase 3). The rep floor is `targetReps - 2`, so correcting a rep target
+downward to match reality also drops the floor — and a heavier weight that
+fell short of the old floor can start qualifying as a baseline.
+
+Shoulder Press is the case. `reps: 10 → 8` was authored to match 15 of its
+last 16 sets, but it drops the floor from 8 to 6, which makes 12/10's
+`90×8,8,6,6` qualify as established and puts **90** on the hold chip beside
+prose reading **HOLD 75** — the contradiction the Dec 6 re-authoring existed
+to kill, and a direct conflict with the same work order's own Phase 2
+verification bar.
+
+**The rep target is held at 10 on the owner's call** (Dec 16 2026) until the
+next push session settles 75 vs 90. The movement's own `target` prose records
+why, so a future reader does not "fix" it back. Reverse Fly's 12 → 10 did not
+expose this because nothing heavier sat in its window.
+
 **A configured rep target the movement never reaches is a silent dead end**
 (Dec 15 2026, Phase 2). Reverse Fly was authored `reps: 12` and had logged
 exactly 10 on every set at 15 lb since September — 28 consecutive sets at RPE
@@ -2717,10 +2734,9 @@ Pec Fly, which confirms it was never one movement.
   - **The ladder's "two clean sessions"** is implemented as *consecutive* — a
     non-clean session resets the count. Flagged in the code; say if a running
     tally was meant.
-  - **Lateral Raise's `reps: 12`** is reached in 1 of its last 16 sets. Its
-    own prose says `15×10` is the stable reality. Not changed, since a
-    supplementary movement plateauing is expected and the owner may want the
-    12 as an aspiration rather than a target.
+  - ~~**Lateral Raise's `reps: 12`**~~ — settled Dec 16 2026: corrected to 10,
+    which is what was blocking an increase. It now derives 15 and suggests
+    `up`, so 20 gets tested.
 - **Carried to the training project, not actioned here** (see **Scope
   boundary**) — the Oct 12 notes review surfaced these and they are the
   owner's call:

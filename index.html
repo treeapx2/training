@@ -331,8 +331,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 // see build.js) so a stale cached build is identifiable on the device
 // instead of silently running fixed-but-not-yet-deployed code.
 const BUILD_INFO = {
-  sha: "0ef0d4f",
-  builtAt: "2026-12-16T20:20:48.815Z"
+  sha: "14285e6",
+  builtAt: "2026-12-16T20:27:08.649Z"
 };
 function formatBuildStamp() {
   const d = new Date(BUILD_INFO.builtAt);
@@ -372,7 +372,7 @@ const BLOCK = {
         increment: 15,
         reps: 10,
         sets: 5,
-        target: "185×10 @ RPE 7 confirmed (10/9, 10/19, 10/25). The limiter is unracking off the hinges, not the working reps — an increase has been offered and declined four times at this weight and is now suppressed automatically. 12/3 ran 170 as a deliberate deload after a 39-day layoff."
+        target: "TEST 200 — once, fresh, with legs leading. 185×10 at RPE 7 across all three top sets on both 10/25 and 12/13. The unracking objection has been open since July and has never actually been tested; one attempt settles it. ABORT RULE: if getting the carriage off the hinges is what stops the set rather than the working reps, stop there and record it — 185 is then terminal on this machine and the progression becomes a 3-second eccentric at 185, which was proposed in September and has never been run."
       }, {
         name: "RDL",
         current: "25 lb/hand",
@@ -451,14 +451,14 @@ const BLOCK = {
         increment: 15,
         reps: 10,
         sets: 4,
-        target: "75×8 @ RPE 6-7 across 11/22, 11/27, 12/1 and 12/6, inside the Lateral Raise superset. The 12/6 \"set this as default\" note means weight and set count, not superset position (owner, 12/15) — the repo already holds 75 and 4 sets, so nothing changes; that session ran FIVE sets, one more than the superset rule allows. UNRESOLVED: 12/10 took the `up` chip to 90 and ran 90×8,8,6,6 @ 6,7,8,8, decaying inside the session, and there has been no push session since. The engine derives 90 off that first set, so the hold chip reads 90. If 90 holds its reps next outing it is the default and the note is superseded; if reps decay to 6 again it returns to 75. Reps have also sat at 8 rather than the 10 target for 15 of the last 16 sets at 75, so the rep target needs settling once the weight is."
+        target: "HOLD 75 — 75×8 @ RPE 6-7 across 11/22, 11/27, 12/1 and 12/6. 12/10 took the chip to 90 and ran 90×8,8,6,6 @ RPE 6,7,8,8: reps decayed and RPE hit 8, so that was a failed probe, not a new baseline. REP TARGET HELD AT 10 (owner, 12/16): correcting it to 8 would drop the rep floor to 6, which makes that 90×8,8,6,6 session qualify as established and puts 90 on the hold chip beside this prose. The 8-vs-10 correction lands once the next push session settles 75 vs 90. Build to 10 across all sets at 75, then 90."
       }, {
         name: "Lateral Raise",
         current: "15 lb/hand",
         steps: DUMBBELL_STEPS,
-        reps: 12,
+        reps: 10,
         sets: 4,
-        target: "15×10 @ RPE 6, stable since March. Supplementary to the Shoulder Press it is paired with — a plateau here is expected, not a problem to solve. The next rack step is 20, a 33%% jump."
+        target: "15 — 15×10×4 @ RPE 6-7 (11/27, 12/6). Rep target corrected from 12 to 10, which is what was blocking an increase. TEST 20 once a qualifying session registers. Leads the superset."
       }]
     },
     pull: {
