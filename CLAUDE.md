@@ -93,14 +93,16 @@ directions.
 | `scripts/test-movement-swap.js` | jsdom behavioral check for one-tap movement substitution (see **Skip** → "Swap before skip"). Validation bar check #25; also `npm run test:movement-swap`. |
 | `scripts/test-session-chrome.js` | jsdom behavioral check for the Session-tab chrome (see **Session screen chrome**). Validation bar check #26; also `npm run test:session-chrome`. |
 | `scripts/test-rep-ladder.js` | jsdom behavioral check for the rep ladder at a ceiling (see **Target picker** → "Rep ladder at a ceiling"). Validation bar check #27; also `npm run test:rep-ladder`. |
+| `scripts/test-progress-report.js` | jsdom behavioral check for the Progress-tab report (see **Progress report**). Validation bar check #28; also `npm run test:progress-report`. |
+| `scripts/fixtures/report-reference-2026-12-13.json` | The expected output of every report derivation, computed against the 125 sessions dated on or before Dec 13 2026. Check #28 filters the live log to that cutoff and compares — so a new session adds data *after* the cutoff and cannot invalidate the fixture. |
 | `scripts/decompile.js` | **Historical/documentation only.** The one-time script that reconstructed `src/app.jsx` from the previously shipped, hand-patched `index.html`. Not runnable against current devDependencies — it needs the Babel 7.x line plus `babel-plugin-transform-react-createelement-to-jsx` (unmaintained, relies on legacy `t.jSXIdentifier`-style `@babel/types` builders that Babel 8 removed), both of which were removed once the decompile was done and committed. See the comment in the file for how to temporarily reinstall them if this is ever needed again. |
 | `scripts/normalize-for-diff.js` | Parses a compiled app script and re-emits it through `@babel/generator` with fixed formatting, so two semantically-identical scripts (differing only in quote style, escaping, etc.) diff to nothing. Used to prove the JSX reconstruction and the Babel 7→8 upgrade changed no behavior; reusable for future refactors that touch `src/app.jsx`. |
 | `index.html` | **Build output.** Don't hand-edit — regenerate via `npm run build`. Still the file that gets committed and deployed (see Deploy, below); there is no separate `dist/`. |
 
-## Validation bar — every change must pass all twenty-seven
+## Validation bar — every change must pass all twenty-eight
 
 Two tiers, both scripted as `npm test` (`scripts/test.js`) — **one command
-runs everything**, checks 1-27:
+runs everything**, checks 1-28:
 
 **Artifact tier (1-5):** is `index.html` a well-formed, non-stale build of
 `src/app.jsx`.
@@ -147,7 +149,7 @@ fresh clone). Together they mean source and artifact can't diverge in a
 commit made through normal `git commit`, and check #5 catches it in `npm
 test` regardless.
 
-**Behavior tier (6-27):** does the app actually do the right thing at
+**Behavior tier (6-28):** does the app actually do the right thing at
 runtime, not just have valid syntax. Each check is a standalone jsdom
 script (also runnable alone, e.g. `npm run test:sync-last`,
 `npm run test:target-picker`) that `scripts/test.js` invokes as a
@@ -279,6 +281,21 @@ subprocess:
   resets and a deload is ignored; and the card rendering rep-target chips and
   persisting `ladderStage` (stage 0 included — it is falsy) plus `ceiling`.
   See **Target picker** → "Rep ladder at a ceiling".
+- **#28** `scripts/test-progress-report.js` — the report is DERIVED, not
+  transcribed: all 24 movement rows, the three equipment medians, all ten
+  months of PR counts and 9 of 11 placement rows reproduce the reference
+  fixture exactly (two to a named tolerance, see **Progress report** →
+  "Two placement rows that do not reproduce"); the equipment map covers every
+  name in `sessions.json` at test time, so a new movement fails loudly rather
+  than dropping into "Other"; the six-session floor actually excludes
+  something; empty, one- and two-session histories produce a headline and no
+  rows; the headline CHANGES on half the log, so it cannot be a hardcoded
+  sentence; the report leads the tab with the cardio trend moved up into it
+  and the weekly breakdown collapsed; methodology is a closed disclosure
+  stating both caveats; and a `deload` session counts, asserted twice (a grep
+  that `reportWorkingSeries` reads none of the engine's flags, and a fixture
+  proving a deload moves the reported current weight). See **Progress
+  report**.
 
 Negative-tested the same way as the artifact tier: deliberately
 reintroducing the old Leg Press `workSets` bug (a stale ancestor of what's
@@ -1120,6 +1137,131 @@ zero does not read as a clean bill of health.
 tapped and then not lifted is an override in substance, but the field is inert
 on all 126 existing records, so it would change nothing today.
 
+### Progress report
+
+The top of the Progress tab (CHANGES-2026-12-16, Phase 1). The tab was
+**16,200px** of log at iPhone width with no synthesis — it recorded what
+happened and said nothing about what it meant. It is **2,461px** now, the
+report leading and the weekly breakdown collapsed below it.
+
+A standalone dashboard of the same analysis exists, built Dec 15 2026 from a
+Dec 13 snapshot. It is **frozen and is not a data source**. Everything here
+derives from the session array the app already holds, so it recomputes on
+every sync — no new file, no fifth tab.
+
+**These figures are DESCRIPTIVE and deliberately do not share
+`deriveCurrentWeight`'s exclusions.** The suggestion engine skips superset
+rounds that would lower a baseline, `deload` sessions and `substituted` ones,
+because it is *prescriptive* — it answers "what should today's target be".
+The report answers "what happened", so it excludes nothing. **Do not
+"reconcile" the two.** A light day really did happen, and a report that hid
+it would be lying about the log it describes. Check #28 asserts this twice: a
+grep that `reportWorkingSeries` reads none of those flags, and a fixture
+proving a `deload` session moves the reported current weight.
+
+#### Derivations
+
+`buildProgressReport(history)` is the single entry point; everything below is
+a named function beside it.
+
+| Figure | Rule |
+|---|---|
+| **Working weight** | Per session per movement: the heaviest weight logged with a rep count (`sessionWorkingWeight`). |
+| **Gain** | `(latest − first) ÷ first`, as a percent. Movements with fewer than `REPORT_MIN_SESSIONS` (6) logged sessions are excluded. |
+| **Peak vs current** | Peak is the highest working weight ever; they differ where a weight was reached and then backed off. |
+| **Stalled** | `REPORT_STALL_SESSIONS` (5) or more sessions since the last working-weight increase. |
+| **PR** | A session whose working weight exceeded the movement's previous best. Counted per month. |
+| **Placement effect** | Mean working weight in positions 1–2 against position 5 or later, as a percent difference. Needs `PLACEMENT_MIN_OBS` (8) observations **split across both** buckets. |
+| **Equipment** | Assigned per movement in `MOVEMENT_EQUIPMENT`. |
+
+Three of those carry a decision worth knowing:
+
+- **Gain ignores rep count by design**, so a movement that went from ten reps
+  to six at the same load reads *flat*. The methodology note says so on
+  screen. This is also why movements at the rack ceiling progress on reps
+  instead — see **Target picker** → "Rep ladder at a ceiling".
+- **A movement's first session is never a PR, and never an increase.** There
+  is nothing yet to beat. So a movement that has been flat since its first
+  session reports `sessions_since_increase: 0` rather than its whole history,
+  and is not marked stalled — it has no trend to stall out of.
+- **Equipment is not derivable from the data.** `increment: 5` covers both
+  the calf-raise machine and the cable stack. The map carries all 28 names
+  ever logged; check #28 derives that list from `sessions.json` **at test
+  time**, the same tripwire check #19 uses for the movement library, so a new
+  movement reaching the log fails loudly instead of dropping silently into
+  "Other" and out of the equipment medians.
+
+#### Sections
+
+Headline → gain by movement → PR rate by month → placement effect → cardio
+trend (moved up from the bottom of the tab) → movement detail table →
+methodology, in a closed `<details>`.
+
+The **headline is generated from the figures**, never hardcoded — that is the
+whole reason for computing this in-app rather than shipping the frozen
+dashboard, and check #28 pins it by asserting the sentence CHANGES when fed
+half the log.
+
+#### Rendering
+
+- **No external libraries**, per the hard constraints. The bars are plain divs
+  with **percentage widths** rather than measured SVG: a bar whose length is a
+  percentage reflows with its column at any width, so "no horizontal page
+  scroll at 390px" holds without reading `clientWidth` at all. The
+  per-movement charts stay SVG because they plot a scatter against two axes; a
+  ranked bar needs no axis.
+- The detail table's eight columns cannot fit a phone, so **the table scrolls
+  inside its own container**. The page itself still never scrolls sideways,
+  which is the constraint that matters.
+- `ChartWindowControls` is **reused** for the month chart rather than a second
+  control being invented. It renders nothing until a series passes
+  `DEFAULT_CHART_RANGE` (12), so today it is inert and takes over by itself
+  once the log passes twelve months.
+
+#### Two placement rows that do not reproduce
+
+9 of 11 placement rows match the reference fixture exactly. **Hammer Curl and
+Lateral Raise do not**, and are asserted to a named tolerance in check #28
+rather than chased.
+
+Hammer Curl's late-bucket mean comes out 20.455 against the fixture's 21.0 —
+the difference is *exactly* the two Aug 26 / Aug 29 sessions at 15 lb, which
+the fixture's generator excluded for a reason it does not record. Lateral
+Raise differs by one 15 lb observation the same way. Every variant of the
+documented method was tried — position from the record's `order` versus its
+index in the session list, early/late thresholds 1-3 and 4-6, minimum set
+counts, rep floors — and **none** reproduces those two rows while keeping the
+other nine, the 24 movement rows and the ten PR months exact.
+
+Bending the implementation to hit a number whose derivation is unknown would
+be worse than recording the gap, so the gap is recorded. If the generator's
+rule ever surfaces, this is the paragraph to delete.
+
+### Block tab
+
+Movement rows are **collapsed by default** (CHANGES-2026-12-16, Phase 2).
+Block rendered every movement's full `target` string expanded — Leg Curl
+alone runs fourteen lines, and the owner said on 8/9 that he does not read
+them, which is what the target picker was built to fix. The prose was never
+collapsed to match.
+
+The decision was already rendered correctly at the foot of each row (`hold
+185 lb`, `ready to test 30 lb/hand`, `4×10 at 50 lb/hand`). **That is the row
+now**: movement name, derived weight, `best: N × R`, and the decision line.
+The existing disclosure opens the prose alongside the chart it already
+showed, so no new control was added, and only one movement is open at a time.
+
+12,700px → 2,408px at 375px wide; Push and Pull are 345px each against an
+812px viewport. Expansion state deliberately does not persist between
+sessions.
+
+Pinned in check #7, which already owns the Block tab's rendering invariants.
+**A rendered-text probe on this app must be scoped to `#root`**: the three
+inline `<script>` blocks live in the body, so `document.body.textContent`
+contains the entire source — every authored `target` string included — and a
+body-scoped probe matches whether or not the text is on screen. This cost a
+debugging cycle.
+
 ### Light day
 
 One tap sets every movement's target one step below its own derived
@@ -1918,9 +2060,11 @@ calendar sessions is only about four legs sessions — legs runs once a week —
 which would make leg charts far sparser than cardio charts for no reason the
 reader could see.
 
-Note the per-movement charts live on the **Block** tab (and, compact, inside
-an open movement card); the **Progress** tab carries the weekly breakdown and
-the cardio trend.
+Note the per-movement charts live on the **Block** tab (behind each
+movement's disclosure, alongside its coach prose — see **Block tab**); the
+**Progress** tab carries the report, the cardio trend and, collapsed beneath
+them, the weekly breakdown. The report's own bars are percentage-width divs
+rather than SVG — see **Progress report** → "Rendering".
 
 Verified with `scripts/test-chart-windowing.js` (validation bar check #21,
 also `npm run test:chart-windowing`).
@@ -2457,6 +2601,14 @@ Pec Fly, which confirms it was never one movement.
   `origin` that whole time. `git push` is in the **deny** permission tier, so
   the owner has to run it; a session that ends with commits unpushed has not
   shipped anything.
+- **Open after the Dec 16 2026 work order:**
+  - **Two placement rows do not reproduce the reference fixture**, and the
+    generator's rule for excluding those observations is not recorded. See
+    **Progress report** → "Two placement rows that do not reproduce".
+  - **The "Active flags" card is now the largest single block on the Block
+    tab** — 1,200px against 345px for a whole session type. Phase 2's scope
+    was movement prose and its stated target is met, so the flags were left
+    alone. Collapsing them the same way is a small, obvious follow-up.
 - **Open after the Dec 15 2026 work order**, all the owner's call:
   - **Shoulder Press: 75 or 90?** Dec 10 took the `up` chip and ran
     `90×8,8,6,6 @ 6,7,8,8`, decaying inside the session, and there has been no
@@ -2592,6 +2744,31 @@ Pec Fly, which confirms it was never one movement.
     **Authored content**, `Session records` and the `at_session_draft` row
     updated for `ladderStage`/`ceiling`/`workedWeight`, the set-count table
     (legs 24), and the `Validation bar` check list/counts (26 → 27).
+
+71. **A findings report at the top of Progress.** The tab was 16,200px of log
+    with no synthesis. It now opens with a headline generated from the
+    figures, gain by movement, PR rate by month, placement effect, the cardio
+    trend moved up, a detail table and a closed methodology note — 2,461px,
+    with the weekly breakdown collapsed below. Derived from the session array
+    on every sync, pinned against a reference fixture by filtering the live
+    log to its cutoff. Check #28. See **Progress report**.
+72. **Block's coach prose collapsed.** Every movement's full `target` string
+    rendered expanded; the decision line beneath it was already the useful
+    part, so that is the row now and the existing disclosure opens the prose.
+    12,700px → 2,408px. Pinned in check #7. See **Block tab**.
+73. **Phase 3 of the Dec 16 work order was withdrawn, not built.** It called
+    for moving the sync panel into a settings sheet because it occupied half
+    the Session tab — but that observation came from a render with empty
+    `localStorage`, where `SyncPanel`'s `show` state initialises to
+    `!loadSyncCfg().token`. The state is read once at mount and never
+    recomputed, so on a configured device the panel is collapsed to a single
+    row and never opens on its own. There was no problem to solve, and
+    building a settings surface to hold one already-collapsed panel was not
+    worth the scope. Revisit if a second piece of configuration appears.
+74. **Docs caught up for the Dec 16 2026 work order** (items 71-73) — new
+    **Progress report** and **Block tab** sections, the **Charts** tab
+    cross-reference corrected, and the `Validation bar` check list/counts
+    (27 → 28).
 
 Add new items here as they come up.
 
