@@ -1,0 +1,365 @@
+{
+  "cutoff": "Dec 13, 2026",
+  "sessions": 125,
+  "method": "working weight = heaviest weight logged with reps; movements with <6 sessions excluded; no exclusions for superset position, light days or substitution",
+  "equipment_medians": {
+    "Machine": {
+      "movements": 9,
+      "median_gain_pct": 83.3
+    },
+    "Dumbbell": {
+      "movements": 13,
+      "median_gain_pct": 11.1
+    },
+    "Cable": {
+      "movements": 2,
+      "median_gain_pct": 39.2
+    }
+  },
+  "prs_by_month": {
+    "2026-03": 4,
+    "2026-04": 15,
+    "2026-05": 12,
+    "2026-06": 4,
+    "2026-07": 5,
+    "2026-08": 6,
+    "2026-09": 7,
+    "2026-10": 4,
+    "2026-11": 1,
+    "2026-12": 1
+  },
+  "movements": [
+    {
+      "movement": "Calf Raise",
+      "equipment": "Machine",
+      "sessions": 27,
+      "first": 20.0,
+      "peak": 50.0,
+      "current": 50.0,
+      "gain_pct": 150.0,
+      "sessions_since_increase": 6,
+      "stalled": true
+    },
+    {
+      "movement": "Leg Extension",
+      "equipment": "Machine",
+      "sessions": 30,
+      "first": 75.0,
+      "peak": 165.0,
+      "current": 165.0,
+      "gain_pct": 120.0,
+      "sessions_since_increase": 8,
+      "stalled": true
+    },
+    {
+      "movement": "Pec Fly",
+      "equipment": "Machine",
+      "sessions": 41,
+      "first": 90.0,
+      "peak": 165.0,
+      "current": 165.0,
+      "gain_pct": 83.3,
+      "sessions_since_increase": 10,
+      "stalled": true
+    },
+    {
+      "movement": "Lat Pulldown",
+      "equipment": "Machine",
+      "sessions": 37,
+      "first": 90.0,
+      "peak": 165.0,
+      "current": 165.0,
+      "gain_pct": 83.3,
+      "sessions_since_increase": 11,
+      "stalled": true
+    },
+    {
+      "movement": "Seated Row",
+      "equipment": "Machine",
+      "sessions": 41,
+      "first": 90.0,
+      "peak": 165.0,
+      "current": 165.0,
+      "gain_pct": 83.3,
+      "sessions_since_increase": 11,
+      "stalled": true
+    },
+    {
+      "movement": "Leg Press",
+      "equipment": "Machine",
+      "sessions": 32,
+      "first": 110.0,
+      "peak": 185.0,
+      "current": 185.0,
+      "gain_pct": 68.2,
+      "sessions_since_increase": 14,
+      "stalled": true
+    },
+    {
+      "movement": "Reverse Fly",
+      "equipment": "Dumbbell",
+      "sessions": 29,
+      "first": 10.0,
+      "peak": 20.0,
+      "current": 15.0,
+      "gain_pct": 50.0,
+      "sessions_since_increase": 14,
+      "stalled": true
+    },
+    {
+      "movement": "Rope Pushdown",
+      "equipment": "Cable",
+      "sessions": 37,
+      "first": 32.5,
+      "peak": 52.5,
+      "current": 47.5,
+      "gain_pct": 46.2,
+      "sessions_since_increase": 1,
+      "stalled": false
+    },
+    {
+      "movement": "Goblet Squat",
+      "equipment": "Dumbbell",
+      "sessions": 27,
+      "first": 35.0,
+      "peak": 50.0,
+      "current": 50.0,
+      "gain_pct": 42.9,
+      "sessions_since_increase": 14,
+      "stalled": true
+    },
+    {
+      "movement": "OHE",
+      "equipment": "Dumbbell",
+      "sessions": 7,
+      "first": 15.0,
+      "peak": 20.0,
+      "current": 20.0,
+      "gain_pct": 33.3,
+      "sessions_since_increase": 4,
+      "stalled": false
+    },
+    {
+      "movement": "Chest Press",
+      "equipment": "Machine",
+      "sessions": 22,
+      "first": 90.0,
+      "peak": 135.0,
+      "current": 120.0,
+      "gain_pct": 33.3,
+      "sessions_since_increase": 2,
+      "stalled": false
+    },
+    {
+      "movement": "Skull Crusher",
+      "equipment": "Dumbbell",
+      "sessions": 29,
+      "first": 15.0,
+      "peak": 25.0,
+      "current": 20.0,
+      "gain_pct": 33.3,
+      "sessions_since_increase": 4,
+      "stalled": false
+    },
+    {
+      "movement": "Cable Curl",
+      "equipment": "Cable",
+      "sessions": 33,
+      "first": 43.5,
+      "peak": 57.5,
+      "current": 57.5,
+      "gain_pct": 32.2,
+      "sessions_since_increase": 6,
+      "stalled": true
+    },
+    {
+      "movement": "RDL",
+      "equipment": "Dumbbell",
+      "sessions": 8,
+      "first": 20.0,
+      "peak": 25.0,
+      "current": 25.0,
+      "gain_pct": 25.0,
+      "sessions_since_increase": 5,
+      "stalled": true
+    },
+    {
+      "movement": "Leg Curl",
+      "equipment": "Machine",
+      "sessions": 30,
+      "first": 60.0,
+      "peak": 105.0,
+      "current": 75.0,
+      "gain_pct": 25.0,
+      "sessions_since_increase": 9,
+      "stalled": true
+    },
+    {
+      "movement": "Lateral Raise",
+      "equipment": "Dumbbell",
+      "sessions": 40,
+      "first": 10.0,
+      "peak": 15.0,
+      "current": 12.0,
+      "gain_pct": 20.0,
+      "sessions_since_increase": 31,
+      "stalled": true
+    },
+    {
+      "movement": "Shoulder Press",
+      "equipment": "Machine",
+      "sessions": 37,
+      "first": 75.0,
+      "peak": 90.0,
+      "current": 90.0,
+      "gain_pct": 20.0,
+      "sessions_since_increase": 30,
+      "stalled": true
+    },
+    {
+      "movement": "DB Row",
+      "equipment": "Dumbbell",
+      "sessions": 42,
+      "first": 45.0,
+      "peak": 50.0,
+      "current": 50.0,
+      "gain_pct": 11.1,
+      "sessions_since_increase": 39,
+      "stalled": true
+    },
+    {
+      "movement": "DB Bench Press",
+      "equipment": "Dumbbell",
+      "sessions": 18,
+      "first": 45.0,
+      "peak": 50.0,
+      "current": 50.0,
+      "gain_pct": 11.1,
+      "sessions_since_increase": 15,
+      "stalled": true
+    },
+    {
+      "movement": "Floor Press",
+      "equipment": "Dumbbell",
+      "sessions": 7,
+      "first": 35.0,
+      "peak": 35.0,
+      "current": 35.0,
+      "gain_pct": 0.0,
+      "sessions_since_increase": 0,
+      "stalled": false
+    },
+    {
+      "movement": "Rows",
+      "equipment": "Dumbbell",
+      "sessions": 6,
+      "first": 35.0,
+      "peak": 35.0,
+      "current": 35.0,
+      "gain_pct": 0.0,
+      "sessions_since_increase": 0,
+      "stalled": false
+    },
+    {
+      "movement": "Glute Bridge",
+      "equipment": "Dumbbell",
+      "sessions": 7,
+      "first": 35.0,
+      "peak": 35.0,
+      "current": 35.0,
+      "gain_pct": 0.0,
+      "sessions_since_increase": 0,
+      "stalled": false
+    },
+    {
+      "movement": "Hammer Curl",
+      "equipment": "Dumbbell",
+      "sessions": 40,
+      "first": 20.0,
+      "peak": 25.0,
+      "current": 20.0,
+      "gain_pct": 0.0,
+      "sessions_since_increase": 31,
+      "stalled": true
+    },
+    {
+      "movement": "Zottman Curl",
+      "equipment": "Dumbbell",
+      "sessions": 14,
+      "first": 15.0,
+      "peak": 20.0,
+      "current": 15.0,
+      "gain_pct": 0.0,
+      "sessions_since_increase": 10,
+      "stalled": true
+    }
+  ],
+  "placement": [
+    {
+      "movement": "Skull Crusher",
+      "early": 20.8,
+      "late": 16.9,
+      "advantage_pct": 23.5
+    },
+    {
+      "movement": "Lateral Raise",
+      "early": 15.0,
+      "late": 13.6,
+      "advantage_pct": 10.5
+    },
+    {
+      "movement": "Shoulder Press",
+      "early": 78.0,
+      "late": 70.6,
+      "advantage_pct": 10.5
+    },
+    {
+      "movement": "DB Row",
+      "early": 47.5,
+      "late": 43.6,
+      "advantage_pct": 9.0
+    },
+    {
+      "movement": "Pec Fly",
+      "early": 129.1,
+      "late": 120.0,
+      "advantage_pct": 7.6
+    },
+    {
+      "movement": "Cable Curl",
+      "early": 52.5,
+      "late": 50.4,
+      "advantage_pct": 4.3
+    },
+    {
+      "movement": "Hammer Curl",
+      "early": 21.7,
+      "late": 21.0,
+      "advantage_pct": 3.2
+    },
+    {
+      "movement": "Lat Pulldown",
+      "early": 135.5,
+      "late": 135.0,
+      "advantage_pct": 0.4
+    },
+    {
+      "movement": "Leg Extension",
+      "early": 144.2,
+      "late": 150.0,
+      "advantage_pct": -3.8
+    },
+    {
+      "movement": "Chest Press",
+      "early": 114.8,
+      "late": 120.0,
+      "advantage_pct": -4.4
+    },
+    {
+      "movement": "Reverse Fly",
+      "early": 11.7,
+      "late": 14.7,
+      "advantage_pct": -20.8
+    }
+  ]
+}
