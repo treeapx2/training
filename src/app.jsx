@@ -395,6 +395,26 @@ const EQUIPMENT_COLOR = {
   Dumbbell: "#3B6D11",
   Other: "#999",
 };
+// One scannable line per flag. Collapsed to a width-capped opening rather
+// than hidden outright: flags are CONSTRAINTS, not reasoning, so every one
+// stays on screen by name and only its body folds away. Same decision the
+// session screen's rest protocol made on Dec 6 2026.
+//
+// Capped at a fixed character count rather than left to CSS ellipsis so the
+// collapsed state is ASSERTABLE — with `text-overflow` the full string is
+// still in the DOM, and no text probe could tell collapsed from expanded.
+// Truncating at the label alone was tried first and rejected: it renders
+// "Thumb" and "LEG PRESS", which name a flag without saying anything.
+const FLAG_HEADLINE_CHARS = 46;
+function flagHeadline(flag) {
+  const text = String(flag || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (text.length <= FLAG_HEADLINE_CHARS) return text;
+  const cut = text.slice(0, FLAG_HEADLINE_CHARS);
+  const lastSpace = cut.lastIndexOf(" ");
+  return (lastSpace > FLAG_HEADLINE_CHARS - 14 ? cut.slice(0, lastSpace) : cut).trim() + "\u2026";
+}
 function equipmentFor(name) {
   return MOVEMENT_EQUIPMENT[name] || "Other";
 }
@@ -6821,6 +6841,9 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
 }
 function BlockScreen({ history }) {
   const [openMovement, setOpenMovement] = useState(null);
+  // Collapsed by default: thirteen flags ran 1,200px, which was the largest
+  // single block on the tab once the movement prose came off the rows.
+  const [showFlags, setShowFlags] = useState(false);
   const toggleMovement = (name) => {
     setOpenMovement((prev) => (prev === name ? null : name));
   };
@@ -7004,7 +7027,7 @@ function BlockScreen({ history }) {
               style={{
                 display: "flex",
                 gap: 10,
-                padding: "7px 0",
+                padding: showFlags ? "7px 0" : "5px 0",
                 alignItems: "flex-start",
               }}
             >
@@ -7021,15 +7044,32 @@ function BlockScreen({ history }) {
               <span
                 style={{
                   fontSize: 12,
-                  color: "#666",
+                  color: showFlags ? "#666" : "#888",
                   lineHeight: 1.5,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: showFlags ? "normal" : "nowrap",
                 }}
               >
-                {f}
+                {showFlags ? f : flagHeadline(f)}
               </span>
             </div>
           </div>
         ))}
+        <div
+          onClick={() => setShowFlags((v) => !v)}
+          style={{
+            fontSize: 11,
+            color: "#999",
+            cursor: "pointer",
+            userSelect: "none",
+            paddingTop: 9,
+            marginTop: 2,
+            borderTop: "0.5px solid #e5e5e3",
+          }}
+        >
+          {showFlags ? "collapse flags \u25B4" : "read all flags \u25BE"}
+        </div>
       </div>
     </div>
   );

@@ -1251,9 +1251,29 @@ now**: movement name, derived weight, `best: N × R`, and the decision line.
 The existing disclosure opens the prose alongside the chart it already
 showed, so no new control was added, and only one movement is open at a time.
 
-12,700px → 2,408px at 375px wide; Push and Pull are 345px each against an
-812px viewport. Expansion state deliberately does not persist between
-sessions.
+**The Active flags card is collapsed the same way.** Once the movement prose
+came off the rows it was the largest single block on the tab — 1,200px
+against 345px for a whole session type. Each flag now shows a width-capped
+opening (`flagHeadline`, `FLAG_HEADLINE_CHARS` = 46, broken at a word
+boundary) with "read all flags" beneath.
+
+Two decisions there, both the opposite of what the movement prose got:
+
+- **Collapsed to an opening, not hidden.** Flags are *constraints*, not
+  reasoning — "do NOT add weight", "bilateral leg press only". Putting them
+  behind a toggle that shows nothing would be worse than leaving the card
+  long. Every flag stays on screen; only its body folds away. Same decision
+  the session screen's rest protocol made on Dec 6 2026.
+- **Capped on width, not at the label.** Truncating at the first `:` or em
+  dash was tried first and rejected: it rendered "Thumb" and "LEG PRESS",
+  which name a flag without saying anything. The cap is a character count
+  rather than CSS `text-overflow` so the collapsed state is *assertable* —
+  with an ellipsis the full string is still in the DOM and no text probe
+  could tell collapsed from expanded.
+
+12,700px → **1,660px** at 375px wide; Push and Pull are 345px each and the
+flags card 452px, against an 812px viewport. Expansion state deliberately
+does not persist between sessions.
 
 Pinned in check #7, which already owns the Block tab's rendering invariants.
 **A rendered-text probe on this app must be scoped to `#root`**: the three
@@ -2605,10 +2625,6 @@ Pec Fly, which confirms it was never one movement.
   - **Two placement rows do not reproduce the reference fixture**, and the
     generator's rule for excluding those observations is not recorded. See
     **Progress report** → "Two placement rows that do not reproduce".
-  - **The "Active flags" card is now the largest single block on the Block
-    tab** — 1,200px against 345px for a whole session type. Phase 2's scope
-    was movement prose and its stated target is met, so the flags were left
-    alone. Collapsing them the same way is a small, obvious follow-up.
 - **Open after the Dec 15 2026 work order**, all the owner's call:
   - **Shoulder Press: 75 or 90?** Dec 10 took the `up` chip and ran
     `90×8,8,6,6 @ 6,7,8,8`, decaying inside the session, and there has been no
@@ -2755,7 +2771,10 @@ Pec Fly, which confirms it was never one movement.
 72. **Block's coach prose collapsed.** Every movement's full `target` string
     rendered expanded; the decision line beneath it was already the useful
     part, so that is the row now and the existing disclosure opens the prose.
-    12,700px → 2,408px. Pinned in check #7. See **Block tab**.
+    Then the Active flags card, which this made the biggest block on the tab,
+    collapsed to one capped line per flag — named, not hidden, because a flag
+    is a constraint rather than reasoning. 12,700px → **1,660px**. Both
+    pinned in check #7. See **Block tab**.
 73. **Phase 3 of the Dec 16 work order was withdrawn, not built.** It called
     for moving the sync panel into a settings sheet because it occupied half
     the Session tab — but that observation came from a render with empty
