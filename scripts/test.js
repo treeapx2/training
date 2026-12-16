@@ -411,4 +411,18 @@ check("27. rep ladder at a ceiling (test-rep-ladder.js)", () => {
   );
 });
 
+// Check #28 — the Progress-tab report. The Progress tab was 16,200px of log
+// with no synthesis: it recorded what happened and said nothing about what it
+// meant. The report is DERIVED from the session array the app already holds,
+// so it recomputes on every sync rather than freezing a dashboard. Pinned
+// against scripts/fixtures/report-reference-2026-12-13.json, with the live log
+// filtered to that cutoff so new sessions cannot invalidate the fixture.
+check("28. progress report (test-progress-report.js)", () => {
+  execFileSync(
+    process.execPath,
+    [path.join(repoRoot, "scripts", "test-progress-report.js")],
+    { stdio: "pipe" },
+  );
+});
+
 process.exit(failed ? 1 : 0);

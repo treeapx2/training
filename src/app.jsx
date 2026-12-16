@@ -1,4 +1,4 @@
-const { useState, useEffect, useRef } = React;
+const { useState, useEffect, useRef, useMemo } = React;
 
 // Stamped by scripts/build.js at build time (string-replaced post-compile —
 // see build.js) so a stale cached build is identifiable on the device
@@ -336,6 +336,283 @@ function groupCardioByMachine(entries) {
     groups[e.machine].push(e);
   });
   return groups;
+}
+// ---------------------------------------------------------------------------
+// Progress report (CHANGES-2026-12-16, Phase 1)
+//
+// These figures are DESCRIPTIVE and deliberately do not share the suggestion
+// engine's exclusions. `deriveCurrentWeight` and `suggestChip` skip superset
+// rounds that would lower a baseline, `deload` sessions and `substituted`
+// ones, because they are PRESCRIPTIVE — they answer "what should today's
+// target be". The report answers "what happened", so it excludes nothing.
+// Do not "reconcile" the two: a light day really did happen, and a report
+// that hid it would be lying about the log.
+//
+// Everything here derives from the session array the app already holds, so it
+// recomputes on every sync. No new data source, no fifth tab.
+const REPORT_MIN_SESSIONS = 6; // gain needs a trend, not two points
+const REPORT_STALL_SESSIONS = 5; // sessions since the last increase
+const PLACEMENT_EARLY_MAX = 2; // positions 1-2
+const PLACEMENT_LATE_MIN = 5; // position 5 or later
+const PLACEMENT_MIN_OBS = 8; // split across both buckets
+// Equipment is NOT derivable from the data — `increment: 5` covers both the
+// calf-raise machine and the cable stack — so it is assigned per movement.
+// Every name ever logged must appear here or it falls through to "Other" and
+// drops out of the equipment medians; check #28 asserts there is no "Other".
+const MOVEMENT_EQUIPMENT = {
+  "Leg Press": "Machine",
+  "Leg Extension": "Machine",
+  "Leg Curl": "Machine",
+  "Calf Raise": "Machine",
+  "Pec Fly": "Machine",
+  "Chest Press": "Machine",
+  "Shoulder Press": "Machine",
+  "Seated Row": "Machine",
+  "Lat Pulldown": "Machine",
+  "Rope Pushdown": "Cable",
+  "Cable Curl": "Cable",
+  "DB Bench Press": "Dumbbell",
+  "Skull Crusher": "Dumbbell",
+  "Lateral Raise": "Dumbbell",
+  "Goblet Squat": "Dumbbell",
+  RDL: "Dumbbell",
+  "DB Row": "Dumbbell",
+  "Reverse Fly": "Dumbbell",
+  "Hammer Curl": "Dumbbell",
+  "Zottman Curl": "Dumbbell",
+  "Dumbbell Curl": "Dumbbell",
+  OHE: "Dumbbell",
+  "Glute Bridge": "Dumbbell",
+  "Incline DB Press": "Dumbbell",
+  "Flat DB Press": "Dumbbell",
+  "Floor Press": "Dumbbell",
+  Rows: "Dumbbell",
+  "Shoulder Press (DB)": "Dumbbell",
+};
+const EQUIPMENT_COLOR = {
+  Machine: "#185FA5",
+  Cable: "#7A5C00",
+  Dumbbell: "#3B6D11",
+  Other: "#999",
+};
+function equipmentFor(name) {
+  return MOVEMENT_EQUIPMENT[name] || "Other";
+}
+function round1(n) {
+  return Math.round(n * 10) / 10;
+}
+function medianOf(values) {
+  if (!values.length) return null;
+  const a = values.slice().sort((x, y) => x - y);
+  const mid = Math.floor(a.length / 2);
+  return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+}
+// The working weight for one session: the heaviest weight logged with a rep
+// count. Deliberately rep-count-blind — a movement that went from ten reps to
+// six at the same load reads FLAT here, which is why the methodology note says
+// so and why the rep ladder exists for movements at a rack ceiling.
+function sessionWorkingWeight(mov) {
+  let top = null;
+  (mov.sets || []).forEach((st) => {
+    const w = parseFloat(st.weight);
+    const r = parseInt(st.reps, 10);
+    if (!(w > 0) || !(r > 0)) return;
+    if (top == null || w > top) top = w;
+  });
+  return top;
+}
+// One row per session the movement was worked in, oldest first. `position` is
+// the movement's index in that session's own list — where it actually ran, not
+// where the defaults declare it.
+function reportWorkingSeries(history, movName) {
+  const out = [];
+  (history || []).forEach((session) => {
+    (session.movements || []).forEach((mov, i) => {
+      if (mov.name !== movName) return;
+      const w = sessionWorkingWeight(mov);
+      if (w == null) return;
+      out.push({
+        date: session.date,
+        ts: parseSessionDate(session.date).getTime(),
+        weight: w,
+        position: i + 1,
+      });
+    });
+  });
+  out.sort((a, b) => a.ts - b.ts);
+  return out;
+}
+function reportMovementNames(history) {
+  const seen = {};
+  (history || []).forEach((s) =>
+    (s.movements || []).forEach((m) => {
+      if (m.name) seen[m.name] = true;
+    }),
+  );
+  return Object.keys(seen);
+}
+// A PR is a session whose working weight exceeded the movement's previous
+// best. The first session establishes the baseline and is never a PR — there
+// is nothing yet to beat. Same convention as `sessionsSinceIncrease`.
+function reportMovementRows(history) {
+  const rows = [];
+  reportMovementNames(history).forEach((name) => {
+    const series = reportWorkingSeries(history, name);
+    if (series.length < REPORT_MIN_SESSIONS) return;
+    const first = series[0].weight;
+    const current = series[series.length - 1].weight;
+    let peak = first;
+    let lastIncrease = null;
+    let running = first;
+    series.forEach((pt, i) => {
+      if (pt.weight > peak) peak = pt.weight;
+      if (i > 0 && pt.weight > running) {
+        lastIncrease = i;
+        running = pt.weight;
+      }
+    });
+    const since = lastIncrease == null ? 0 : series.length - 1 - lastIncrease;
+    rows.push({
+      movement: name,
+      equipment: equipmentFor(name),
+      sessions: series.length,
+      first,
+      peak,
+      current,
+      gain_pct: first > 0 ? round1(((current - first) / first) * 100) : 0,
+      sessions_since_increase: since,
+      stalled: since >= REPORT_STALL_SESSIONS,
+    });
+  });
+  rows.sort((a, b) => b.gain_pct - a.gain_pct || a.movement.localeCompare(b.movement));
+  return rows;
+}
+function reportEquipmentMedians(rows) {
+  const buckets = {};
+  rows.forEach((r) => {
+    if (!buckets[r.equipment]) buckets[r.equipment] = [];
+    buckets[r.equipment].push(r.gain_pct);
+  });
+  const out = {};
+  Object.keys(buckets).forEach((k) => {
+    out[k] = {
+      movements: buckets[k].length,
+      median_gain_pct: round1(medianOf(buckets[k])),
+    };
+  });
+  return out;
+}
+function reportPrsByMonth(history) {
+  const months = {};
+  reportMovementNames(history).forEach((name) => {
+    const series = reportWorkingSeries(history, name);
+    if (!series.length) return;
+    let running = series[0].weight;
+    series.forEach((pt, i) => {
+      if (i === 0 || !(pt.weight > running)) return;
+      running = pt.weight;
+      const d = parseSessionDate(pt.date);
+      const key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+      months[key] = (months[key] || 0) + 1;
+    });
+  });
+  return months;
+}
+// Mean working weight in positions 1-2 against position 5 or later. Needs
+// observations in BOTH buckets, so a movement that has only ever run late
+// says nothing rather than reading as a 0% effect.
+function reportPlacement(history) {
+  const out = [];
+  reportMovementNames(history).forEach((name) => {
+    const series = reportWorkingSeries(history, name);
+    const early = series.filter((p) => p.position <= PLACEMENT_EARLY_MAX);
+    const late = series.filter((p) => p.position >= PLACEMENT_LATE_MIN);
+    if (early.length + late.length < PLACEMENT_MIN_OBS) return;
+    if (!early.length || !late.length) return;
+    const mean = (a) => a.reduce((x, p) => x + p.weight, 0) / a.length;
+    const e = mean(early);
+    const l = mean(late);
+    if (!(l > 0)) return;
+    out.push({
+      movement: name,
+      equipment: equipmentFor(name),
+      early: round1(e),
+      late: round1(l),
+      earlyN: early.length,
+      lateN: late.length,
+      advantage_pct: round1(((e - l) / l) * 100),
+    });
+  });
+  out.sort((a, b) => b.advantage_pct - a.advantage_pct);
+  return out;
+}
+function reportSessionsByMonth(history) {
+  const months = {};
+  (history || []).forEach((s) => {
+    const d = parseSessionDate(s.date);
+    if (isNaN(d.getTime())) return;
+    const key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+    months[key] = (months[key] || 0) + 1;
+  });
+  return months;
+}
+function reportRecentPrCount(months, n) {
+  const keys = Object.keys(months).sort();
+  return keys.slice(-n).reduce((a, k) => a + months[k], 0);
+}
+// One sentence stating what the numbers currently say, generated from them.
+// Never hardcoded: the whole point of computing this in-app rather than
+// shipping the frozen dashboard is that it stays true after the next sync.
+function reportHeadline(report) {
+  const m = report.equipmentMedians.Machine;
+  const d = report.equipmentMedians.Dumbbell;
+  if (!report.rows.length) return "Not enough logged history yet to read a trend.";
+  if (!m || !d) {
+    const best = report.rows[0];
+    return (
+      best.movement +
+      " has gained the most, " +
+      round1(best.gain_pct) +
+      "% over " +
+      plural(best.sessions, "session") +
+      "."
+    );
+  }
+  const stalled = report.rows.filter((r) => r.stalled).length;
+  const gap = m.median_gain_pct - d.median_gain_pct;
+  const lead = gap >= 0 ? "Machine" : "Dumbbell";
+  const trail = gap >= 0 ? "dumbbell" : "machine";
+  return (
+    lead +
+    " movements have gained a median " +
+    round1(Math.abs(gap >= 0 ? m.median_gain_pct : d.median_gain_pct)) +
+    "% against " +
+    round1(Math.abs(gap >= 0 ? d.median_gain_pct : m.median_gain_pct)) +
+    "% for " +
+    trail +
+    " ones, and " +
+    stalled +
+    " of " +
+    report.rows.length +
+    " tracked movements have not increased in " +
+    plural(REPORT_STALL_SESSIONS, "session") +
+    " or more."
+  );
+}
+function buildProgressReport(history) {
+  const rows = reportMovementRows(history);
+  const prsByMonth = reportPrsByMonth(history);
+  const report = {
+    sessions: (history || []).length,
+    rows,
+    equipmentMedians: reportEquipmentMedians(rows),
+    prsByMonth,
+    sessionsByMonth: reportSessionsByMonth(history),
+    recentPrs: reportRecentPrCount(prsByMonth, 2),
+    placement: reportPlacement(history),
+  };
+  report.headline = reportHeadline(report);
+  return report;
 }
 function saveDraft(type, movements, note, sessionDate, cardio, timer) {
   try {
@@ -7335,8 +7612,417 @@ function CardioMachineTable({ machine, all }) {
     </div>
   );
 }
+// Charts here are plain divs with percentage widths rather than measured SVG:
+// a bar whose length is a percentage reflows with the column at any width, so
+// the "no horizontal page scroll at 390px" constraint holds without measuring
+// clientWidth at all. The per-movement progression charts stay SVG because
+// they plot a scatter against two axes; a ranked bar does not need one.
+function ReportFigure({ value, label }) {
+  return (
+    /*#__PURE__*/ <div
+      style={{
+        flex: "1 1 68px",
+        background: "#f5f5f3",
+        borderRadius: 10,
+        padding: "10px 8px",
+        textAlign: "center",
+      }}
+    >
+      <div style={{ fontSize: 18, fontWeight: 500, color: "#111" }}>{value}</div>
+      <div style={{ fontSize: 10, color: "#999", marginTop: 2, lineHeight: 1.3 }}>
+        {label}
+      </div>
+    </div>
+  );
+}
+function EquipmentLegend({ kinds }) {
+  return (
+    /*#__PURE__*/ <div
+      style={{ display: "flex", gap: 10, flexWrap: "wrap", margin: "8px 0 2px" }}
+    >
+      {kinds.map((k) => (
+        /*#__PURE__*/ <span
+          key={k}
+          style={{ fontSize: 10, color: "#888", display: "flex", alignItems: "center", gap: 4 }}
+        >
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 2,
+              background: EQUIPMENT_COLOR[k] || EQUIPMENT_COLOR.Other,
+              display: "inline-block",
+            }}
+          />
+          {k}
+        </span>
+      ))}
+    </div>
+  );
+}
+// Gain by movement — the central finding. Sorted descending, coloured by
+// equipment, so the machine/dumbbell split reads off the colour alone.
+function ReportGainChart({ rows }) {
+  if (!rows.length) return null;
+  const max = Math.max(...rows.map((r) => Math.abs(r.gain_pct)), 1);
+  const kinds = [];
+  rows.forEach((r) => {
+    if (kinds.indexOf(r.equipment) < 0) kinds.push(r.equipment);
+  });
+  return (
+    /*#__PURE__*/ <div>
+      <EquipmentLegend kinds={kinds} />
+      {rows.map((r) => (
+        /*#__PURE__*/ <div
+          key={r.movement}
+          style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}
+        >
+          <div
+            style={{
+              width: 92,
+              flex: "0 0 92px",
+              fontSize: 10,
+              color: "#555",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+            title={r.movement}
+          >
+            {r.movement}
+          </div>
+          <div style={{ flex: 1, minWidth: 0, height: 13, position: "relative" }}>
+            <div
+              style={{
+                width: Math.max((Math.abs(r.gain_pct) / max) * 100, 1.5) + "%",
+                height: "100%",
+                borderRadius: 3,
+                background: EQUIPMENT_COLOR[r.equipment] || EQUIPMENT_COLOR.Other,
+                opacity: r.stalled ? 0.55 : 1,
+              }}
+            />
+          </div>
+          <div
+            style={{
+              flex: "0 0 40px",
+              fontSize: 10,
+              color: "#111",
+              textAlign: "right",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {round1(r.gain_pct)}%
+          </div>
+        </div>
+      ))}
+      <div style={{ fontSize: 10, color: "#aaa", marginTop: 6 }}>
+        Faded bars have not increased in {REPORT_STALL_SESSIONS} sessions or more.
+      </div>
+    </div>
+  );
+}
+// PRs per month with sessions per month as a second series, so a quiet month
+// reads as "fewer sessions" rather than "lost progress".
+function ReportMonthChart({ report }) {
+  const keys = Object.keys(report.sessionsByMonth).sort();
+  const [range, setRange] = useState(DEFAULT_CHART_RANGE);
+  const [offset, setOffset] = useState(0);
+  if (!keys.length) return null;
+  const shown = windowSlice(keys, range, offset);
+  const maxPr = Math.max(...shown.map((k) => report.prsByMonth[k] || 0), 1);
+  const maxSess = Math.max(...shown.map((k) => report.sessionsByMonth[k] || 0), 1);
+  return (
+    /*#__PURE__*/ <div>
+      <ChartWindowControls
+        total={keys.length}
+        range={range}
+        offset={offset}
+        onRange={(r) => {
+          setRange(r);
+          setOffset(0);
+        }}
+        onOffset={setOffset}
+        compact
+      />
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", margin: "6px 0 4px" }}>
+        {[
+          ["PRs", "#185FA5"],
+          ["sessions", "#d8d8d4"],
+        ].map(([l, c]) => (
+          /*#__PURE__*/ <span
+            key={l}
+            style={{ fontSize: 10, color: "#888", display: "flex", alignItems: "center", gap: 4 }}
+          >
+            <span
+              style={{ width: 8, height: 8, borderRadius: 2, background: c, display: "inline-block" }}
+            />
+            {l}
+          </span>
+        ))}
+      </div>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 88 }}>
+        {shown.map((k) => {
+          const pr = report.prsByMonth[k] || 0;
+          const sess = report.sessionsByMonth[k] || 0;
+          return (
+            /*#__PURE__*/ <div
+              key={k}
+              style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center" }}
+              title={k + ": " + plural(pr, "PR") + ", " + plural(sess, "session")}
+            >
+              <div
+                style={{
+                  width: "100%",
+                  height: 66,
+                  display: "flex",
+                  alignItems: "flex-end",
+                  justifyContent: "center",
+                  gap: 1,
+                }}
+              >
+                <div
+                  style={{
+                    flex: 1,
+                    height: Math.max((pr / maxPr) * 100, pr ? 3 : 0) + "%",
+                    background: "#185FA5",
+                    borderRadius: "2px 2px 0 0",
+                  }}
+                />
+                <div
+                  style={{
+                    flex: 1,
+                    height: Math.max((sess / maxSess) * 100, sess ? 3 : 0) + "%",
+                    background: "#d8d8d4",
+                    borderRadius: "2px 2px 0 0",
+                  }}
+                />
+              </div>
+              <div style={{ fontSize: 8, color: "#aaa", marginTop: 3, whiteSpace: "nowrap" }}>
+                {k.slice(5)}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+// Diverging bars around a centre line: right of centre means the movement
+// went heavier when it ran early, left means it went heavier when it ran late.
+function ReportPlacementChart({ rows }) {
+  if (!rows.length) {
+    return (
+      /*#__PURE__*/ <div style={{ fontSize: 11, color: "#999" }}>
+        No movement yet has {PLACEMENT_MIN_OBS} sessions split across both an early and a
+        late slot.
+      </div>
+    );
+  }
+  const max = Math.max(...rows.map((r) => Math.abs(r.advantage_pct)), 1);
+  return (
+    /*#__PURE__*/ <div>
+      {rows.map((r) => {
+        const pos = r.advantage_pct >= 0;
+        const w = Math.max((Math.abs(r.advantage_pct) / max) * 100, 1.5);
+        return (
+          /*#__PURE__*/ <div
+            key={r.movement}
+            style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}
+            title={r.movement + ": " + r.early + " early (" + r.earlyN + ") vs " + r.late + " late (" + r.lateN + ")"}
+          >
+            <div
+              style={{
+                flex: "0 0 92px",
+                fontSize: 10,
+                color: "#555",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {r.movement}
+            </div>
+            <div style={{ flex: 1, minWidth: 0, display: "flex", height: 13 }}>
+              <div style={{ flex: 1, display: "flex", justifyContent: "flex-end" }}>
+                {!pos && (
+                  /*#__PURE__*/ <div
+                    style={{ width: w + "%", background: "#B03030", borderRadius: "3px 0 0 3px" }}
+                  />
+                )}
+              </div>
+              <div style={{ width: 1, background: "#ccc" }} />
+              <div style={{ flex: 1, display: "flex" }}>
+                {pos && (
+                  /*#__PURE__*/ <div
+                    style={{ width: w + "%", background: "#3B6D11", borderRadius: "0 3px 3px 0" }}
+                  />
+                )}
+              </div>
+            </div>
+            <div
+              style={{
+                flex: "0 0 44px",
+                fontSize: 10,
+                color: "#111",
+                textAlign: "right",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {pos ? "+" : ""}
+              {round1(r.advantage_pct)}%
+            </div>
+          </div>
+        );
+      })}
+      <div style={{ fontSize: 10, color: "#aaa", marginTop: 6 }}>
+        Right of centre: heavier when run in the first {PLACEMENT_EARLY_MAX} positions.
+      </div>
+    </div>
+  );
+}
+// Eight columns will not fit 390px, so the TABLE scrolls inside its own
+// container. The page itself still never scrolls sideways, which is the
+// constraint that matters.
+function ReportTable({ rows }) {
+  if (!rows.length) return null;
+  const th = {
+    textAlign: "right",
+    fontSize: 9,
+    fontWeight: 600,
+    color: "#999",
+    padding: "0 0 4px 8px",
+    whiteSpace: "nowrap",
+  };
+  const td = {
+    textAlign: "right",
+    fontSize: 11,
+    color: "#333",
+    padding: "3px 0 3px 8px",
+    whiteSpace: "nowrap",
+    fontVariantNumeric: "tabular-nums",
+  };
+  return (
+    /*#__PURE__*/ <div style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
+      <table style={{ borderCollapse: "collapse", minWidth: "100%" }}>
+        <thead>
+          <tr>
+            <th style={{ ...th, textAlign: "left", padding: "0 0 4px 0" }}>movement</th>
+            <th style={{ ...th, textAlign: "left" }}>kit</th>
+            <th style={th}>sess</th>
+            <th style={th}>first</th>
+            <th style={th}>peak</th>
+            <th style={th}>now</th>
+            <th style={th}>gain</th>
+            <th style={th}>since ↑</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            /*#__PURE__*/ <tr key={r.movement} style={{ borderTop: "0.5px solid #f0f0ee" }}>
+              <td style={{ ...td, textAlign: "left", padding: "3px 0", color: "#111" }}>
+                {r.movement}
+                {r.stalled && <span style={{ color: "#B03030", marginLeft: 4 }}>•</span>}
+              </td>
+              <td style={{ ...td, textAlign: "left", color: EQUIPMENT_COLOR[r.equipment] }}>
+                {r.equipment.slice(0, 4).toLowerCase()}
+              </td>
+              <td style={td}>{r.sessions}</td>
+              <td style={td}>{r.first}</td>
+              <td style={td}>{r.peak}</td>
+              <td style={td}>{r.current}</td>
+              <td style={td}>{round1(r.gain_pct)}%</td>
+              <td style={td}>{r.sessions_since_increase}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div style={{ fontSize: 10, color: "#aaa", marginTop: 6 }}>
+        <span style={{ color: "#B03030" }}>•</span> stalled — no increase in{" "}
+        {REPORT_STALL_SESSIONS} sessions or more.
+      </div>
+    </div>
+  );
+}
+function ReportSection({ title, children }) {
+  return (
+    /*#__PURE__*/ <div style={{ ...S.card, marginBottom: 10 }}>
+      <div style={{ ...S.label, margin: "0 0 8px" }}>{title}</div>
+      {children}
+    </div>
+  );
+}
+function ProgressReport({ history }) {
+  const report = useMemo(() => buildProgressReport(history), [history]);
+  const em = report.equipmentMedians;
+  const fmt = (k) => (em[k] ? round1(em[k].median_gain_pct) + "%" : "—");
+  return (
+    /*#__PURE__*/ <div>
+      <div style={{ ...S.card, marginBottom: 10 }}>
+        <div style={{ fontSize: 14, color: "#111", lineHeight: 1.45, marginBottom: 12 }}>
+          {report.headline}
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <ReportFigure value={report.sessions} label="sessions logged" />
+          <ReportFigure value={fmt("Machine")} label="machine median gain" />
+          <ReportFigure value={fmt("Dumbbell")} label="dumbbell median gain" />
+          <ReportFigure value={report.recentPrs} label="PRs, last 2 months" />
+        </div>
+      </div>
+      <ReportSection title="Gain by movement">
+        <ReportGainChart rows={report.rows} />
+      </ReportSection>
+      <ReportSection title="PR rate by month">
+        <ReportMonthChart report={report} />
+      </ReportSection>
+      <ReportSection title="Placement effect">
+        <ReportPlacementChart rows={report.placement} />
+      </ReportSection>
+      <CardioTrendCard history={history} />
+      <ReportSection title="Movement detail">
+        <ReportTable rows={report.rows} />
+      </ReportSection>
+      <details style={{ ...S.card, marginBottom: 10 }}>
+        <summary style={{ ...S.label, margin: 0, cursor: "pointer" }}>Methodology</summary>
+        <div style={{ fontSize: 11, color: "#666", lineHeight: 1.55, marginTop: 10 }}>
+          <p style={{ margin: "0 0 8px" }}>
+            Working weight for a session is the heaviest weight logged with a rep count.
+            Gain is (latest − first) ÷ first. Peak is the highest ever reached, so it
+            differs from the current weight wherever one was reached and then backed off.
+          </p>
+          <p style={{ margin: "0 0 8px" }}>
+            <strong>Gain ignores rep count by design.</strong> A movement that went from
+            ten reps to six at the same load reads flat here. That is also why movements
+            at the dumbbell rack's ceiling progress on reps instead — see the rep ladder.
+          </p>
+          <p style={{ margin: "0 0 8px" }}>
+            A movement needs {REPORT_MIN_SESSIONS} logged sessions to appear. Stalled
+            means {REPORT_STALL_SESSIONS} or more sessions since the working weight last
+            exceeded its previous best; a movement that has never increased counts as
+            zero rather than as its whole history. A PR is a session that exceeded the
+            previous best, so a movement's first session is never one.
+          </p>
+          <p style={{ margin: "0 0 8px" }}>
+            Placement compares the mean working weight in positions 1–
+            {PLACEMENT_EARLY_MAX} against position {PLACEMENT_LATE_MIN} or later, and
+            needs {PLACEMENT_MIN_OBS} observations split across both.
+          </p>
+          <p style={{ margin: 0 }}>
+            <strong>These figures describe what happened.</strong> They are not the
+            suggestion engine's view and deliberately exclude nothing — superset rounds,
+            light days and rack substitutions are all counted, where the chip engine
+            leaves them out because it is deciding what to lift next rather than
+            recording what was lifted.
+          </p>
+        </div>
+      </details>
+    </div>
+  );
+}
 function ProgressScreen({ history }) {
   const [showHandoff, setShowHandoff] = useState(false);
+  // Collapsed by default: 43 weeks of log pushed every finding below the fold,
+  // and the report above it is what the tab is now for.
+  const [showWeeks, setShowWeeks] = useState(false);
   const [copied, setCopied] = useState(false);
   const weeks = groupByWeek(history);
   const handoffText = buildHandoff(history);
@@ -7372,6 +8058,7 @@ function ProgressScreen({ history }) {
   );
   return (
     /*#__PURE__*/ <div>
+      <ProgressReport history={history} />
       <div
         style={{
           display: "flex",
@@ -7418,16 +8105,36 @@ function ProgressScreen({ history }) {
           </div>
         ))}
       </div>
-      <div style={S.label}>Weekly breakdown</div>
-      {weeks.map((week, i) => (
-        /*#__PURE__*/ <WeekCard
-          key={week.key}
-          week={week}
-          history={history}
-          defaultOpen={i === 0}
-        />
-      ))}
-      <CardioTrendCard history={history} />
+      {weeks.length > 0 && (
+        /*#__PURE__*/ <div style={{ ...S.card, marginBottom: 10 }}>
+          <div
+            onClick={() => setShowWeeks((v) => !v)}
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              cursor: "pointer",
+            }}
+          >
+            <div style={{ ...S.label, margin: 0 }}>Weekly breakdown</div>
+            <div style={{ fontSize: 11, color: "#999" }}>
+              {plural(weeks.length, "week")} {showWeeks ? "▾" : "▸"}
+            </div>
+          </div>
+          {showWeeks && (
+            /*#__PURE__*/ <div style={{ marginTop: 10 }}>
+              {weeks.map((week, i) => (
+                /*#__PURE__*/ <WeekCard
+                  key={week.key}
+                  week={week}
+                  history={history}
+                  defaultOpen={i === 0}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div
         style={{
           ...S.card,
