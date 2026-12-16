@@ -437,4 +437,16 @@ check("29. weight floor (test-weight-floor.js)", () => {
   );
 });
 
+// 30. The Session tab's weekly session count: four is the target, three the
+// floor, Monday to Sunday, derived from history with no new storage. The
+// substance of the check is that it stays a STATUS LINE and never styles a
+// week in progress as a failure.
+check("30. weekly session count (test-weekly-count.js)", () => {
+  execFileSync(
+    process.execPath,
+    [path.join(repoRoot, "scripts", "test-weekly-count.js")],
+    { stdio: "pipe" },
+  );
+});
+
 process.exit(failed ? 1 : 0);

@@ -1391,6 +1391,56 @@ function agoLabel(days) {
 function parseSessionDate(dateStr) {
   return new Date(dateStr);
 }
+
+// THIS WEEK'S SESSION COUNT (CHANGES-2026-12-17, Phase 4).
+//
+// Four gym days a week is the target and three is the floor (owner, 12/16).
+// Since Oct 1 the actual rate is 2.9/week, which misses the floor — and a
+// target nobody can see during the week is a target reviewed in hindsight.
+//
+// Deliberately a STATUS LINE, not a score: no streak, no nagging, and a
+// shortfall is never coloured as failure mid-week. A week in progress is not
+// a week missed, which is why the only emphasis is on having MET something.
+const WEEKLY_SESSION_TARGET = 4;
+const WEEKLY_SESSION_FLOOR = 3;
+
+// Monday 00:00 local. getDay() is 0 for Sunday, so Sunday counts back six
+// days rather than forward one.
+function weekStartMonday(now) {
+  const today = now || new Date();
+  const d = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const dow = d.getDay();
+  d.setDate(d.getDate() - (dow === 0 ? 6 : dow - 1));
+  return d;
+}
+
+function weekProgress(history, now) {
+  const start = weekStartMonday(now);
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7);
+  // Counted off the same history everything else reads, with no new storage,
+  // and keyed on type+date — the dedup rule (see CLAUDE.md), so a record that
+  // arrived twice through sync cannot inflate the count.
+  const seen = new Set();
+  let legs = false;
+  (history || []).forEach((h) => {
+    const t = parseSessionDate(h.date);
+    if (!t || isNaN(t.getTime())) return;
+    const day = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    if (day < start || day >= end) return;
+    const key = h.type + "|" + h.date;
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (h.type === "legs") legs = true;
+  });
+  return {
+    count: seen.size,
+    legs,
+    target: WEEKLY_SESSION_TARGET,
+    floor: WEEKLY_SESSION_FLOOR,
+    metTarget: seen.size >= WEEKLY_SESSION_TARGET,
+    metFloor: seen.size >= WEEKLY_SESSION_FLOOR,
+  };
+}
 function rpeColor(rpe) {
   const r = parseFloat(rpe);
   if (!r) return "#ccc";
@@ -5882,8 +5932,66 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
       .forEach((h) => {
         if (!lastByType[h.type]) lastByType[h.type] = h;
       });
+    const week = weekProgress(history);
     return (
       /*#__PURE__*/ <div>
+        {/* Above the start buttons, because the decision made here is "do I
+            train today?" before it is "which one?". Monday-to-Sunday. */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "baseline",
+            flexWrap: "wrap",
+            gap: 8,
+            marginBottom: 12,
+          }}
+        >
+          <span
+            style={{
+              fontSize: 11,
+              color: "#999",
+              textTransform: "uppercase",
+              letterSpacing: 0.4,
+            }}
+          >
+            This week
+          </span>
+          <span
+            style={{
+              fontSize: 15,
+              fontWeight: 600,
+              color: week.metTarget ? "#3B6D11" : "#111",
+            }}
+          >
+            {week.count} of {week.target}
+          </span>
+          {/* The floor reads distinctly from the target, so a week at three
+              is neither failure nor success. Below the floor it states the
+              number plainly rather than marking a shortfall — no red, no
+              judgement on a week still in progress. */}
+          <span
+            style={{
+              fontSize: 11,
+              color: week.metFloor ? "#185FA5" : "#aaa",
+            }}
+          >
+            {week.metTarget
+              ? "target met"
+              : week.metFloor
+                ? "floor met"
+                : `floor ${week.floor}`}
+          </span>
+          {/* Legs is the one session that survives at the floor, and the
+              most-missed: once per 1.8 weeks against a stated once a week. */}
+          <span
+            style={{
+              fontSize: 11,
+              color: week.legs ? "#3B6D11" : "#aaa",
+            }}
+          >
+            {week.legs ? "legs \u2713" : "legs not yet"}
+          </span>
+        </div>
         <div style={S.label}>Start session</div>
         <div
           style={{

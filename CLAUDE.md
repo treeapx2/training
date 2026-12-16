@@ -96,14 +96,15 @@ directions.
 | `scripts/test-progress-report.js` | jsdom behavioral check for the Progress-tab report (see **Progress report**). Validation bar check #28; also `npm run test:progress-report`. |
 | `scripts/fixtures/report-reference-2026-12-13.json` | The expected output of every report derivation, computed against the 125 sessions dated on or before Dec 13 2026. Check #28 filters the live log to that cutoff and compares — so a new session adds data *after* the cutoff and cannot invalidate the fixture. |
 | `scripts/test-weight-floor.js` | jsdom behavioral check for the per-movement weight floor (see **Target picker** → "Weight floor"). Validation bar check #29; also `npm run test:weight-floor`. |
+| `scripts/test-weekly-count.js` | jsdom behavioral check for the Session tab's weekly session count (see **Session screen chrome** → "This week"). Validation bar check #30; also `npm run test:weekly-count`. |
 | `scripts/decompile.js` | **Historical/documentation only.** The one-time script that reconstructed `src/app.jsx` from the previously shipped, hand-patched `index.html`. Not runnable against current devDependencies — it needs the Babel 7.x line plus `babel-plugin-transform-react-createelement-to-jsx` (unmaintained, relies on legacy `t.jSXIdentifier`-style `@babel/types` builders that Babel 8 removed), both of which were removed once the decompile was done and committed. See the comment in the file for how to temporarily reinstall them if this is ever needed again. |
 | `scripts/normalize-for-diff.js` | Parses a compiled app script and re-emits it through `@babel/generator` with fixed formatting, so two semantically-identical scripts (differing only in quote style, escaping, etc.) diff to nothing. Used to prove the JSX reconstruction and the Babel 7→8 upgrade changed no behavior; reusable for future refactors that touch `src/app.jsx`. |
 | `index.html` | **Build output.** Don't hand-edit — regenerate via `npm run build`. Still the file that gets committed and deployed (see Deploy, below); there is no separate `dist/`. |
 
-## Validation bar — every change must pass all twenty-nine
+## Validation bar — every change must pass all thirty
 
 Two tiers, both scripted as `npm test` (`scripts/test.js`) — **one command
-runs everything**, checks 1-29:
+runs everything**, checks 1-30:
 
 **Artifact tier (1-5):** is `index.html` a well-formed, non-stale build of
 `src/app.jsx`.
@@ -150,7 +151,7 @@ fresh clone). Together they mean source and artifact can't diverge in a
 commit made through normal `git commit`, and check #5 catches it in `npm
 test` regardless.
 
-**Behavior tier (6-29):** does the app actually do the right thing at
+**Behavior tier (6-30):** does the app actually do the right thing at
 runtime, not just have valid syntax. Each check is a standalone jsdom
 script (also runnable alone, e.g. `npm run test:sync-last`,
 `npm run test:target-picker`) that `scripts/test.js` invokes as a
@@ -282,6 +283,13 @@ subprocess:
   resets and a deload is ignored; and the card rendering rep-target chips and
   persisting `ladderStage` (stage 0 included — it is falsy) plus `ceiling`.
   See **Target picker** → "Rep ladder at a ceiling".
+- **#30** `scripts/test-weekly-count.js` — Monday-to-Sunday weeks including
+  Sunday closing rather than opening one; counting from history with no new
+  `localStorage` key; dedup on `type + date` while two types on one day stay
+  two sessions; the three states rendering as three distinct labels; the legs
+  indicator reflecting the current week only; and the substance of it — a week
+  in progress below the floor is never coloured red and reads as no judgement.
+  See **Session screen chrome** → "This week".
 - **#29** `scripts/test-weight-floor.js` — the three authored floors and the
   invariant that **no other movement has one** (two notes use similar language
   but are rack availability, which `substituted` handles); a `down` chip that
@@ -1730,6 +1738,36 @@ pushes the clock or the first movement below the fold costs something real.
   button's text is its accessible name, and it is also what every behavioral
   check clicks by — putting it inside broke ten checks at once.
 - **`plural(n, word)`** — four places said "1 sessions".
+
+#### This week
+
+`weekProgress(history, now)` above the start buttons, as a one-line status:
+`THIS WEEK  1 of 4   floor 3   legs not yet`.
+
+Four gym days a week is the target and **three is the floor** (owner, Dec 16
+2026). Since Oct 1 the actual rate is 2.9/week, which misses the floor — and
+a target nobody can see during the week is a target reviewed in hindsight.
+
+- **A status line, not a score.** No streak, no nagging, and a shortfall is
+  never coloured as failure. The only emphasis is on having *met* something:
+  the count turns green at the target, the floor marker blue once met, and
+  everything else stays grey. Check #30 asserts the app's failure red
+  (`#DC2626`) appears nowhere in the line and that no word in it reads as a
+  judgement — a week in progress is not a week missed.
+- **The floor reads distinctly from the target**, three states and three
+  labels (`floor 3` → `floor met` → `target met`), so a week at three is
+  neither failure nor success. Check #30 pins all three as different strings.
+- **Monday to Sunday.** `weekStartMonday` counts Sunday back six days rather
+  than forward one — `getDay()` returns 0 for Sunday, so the obvious
+  `getDay() - 1` opens a new week on the day that should close the old one.
+  That is the negative test.
+- **Legs is called out separately** because it is the session that survives
+  at the floor and the most-missed: once per 1.8 weeks against a stated once
+  a week.
+- **Derived, with no new storage** — counted off the same history everything
+  else reads, keyed on `type + date` (the dedup rule) so a record that
+  arrived twice through sync cannot inflate it. Check #30 asserts no new
+  `localStorage` key appears.
 
 ### Exercise notes
 

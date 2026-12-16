@@ -331,8 +331,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 // see build.js) so a stale cached build is identifiable on the device
 // instead of silently running fixed-but-not-yet-deployed code.
 const BUILD_INFO = {
-  sha: "14285e6",
-  builtAt: "2026-12-16T20:27:08.649Z"
+  sha: "d0143c8",
+  builtAt: "2026-12-16T20:44:33.579Z"
 };
 function formatBuildStamp() {
   const d = new Date(BUILD_INFO.builtAt);
@@ -1770,6 +1770,55 @@ function agoLabel(days) {
 }
 function parseSessionDate(dateStr) {
   return new Date(dateStr);
+}
+
+// THIS WEEK'S SESSION COUNT (CHANGES-2026-12-17, Phase 4).
+//
+// Four gym days a week is the target and three is the floor (owner, 12/16).
+// Since Oct 1 the actual rate is 2.9/week, which misses the floor — and a
+// target nobody can see during the week is a target reviewed in hindsight.
+//
+// Deliberately a STATUS LINE, not a score: no streak, no nagging, and a
+// shortfall is never coloured as failure mid-week. A week in progress is not
+// a week missed, which is why the only emphasis is on having MET something.
+const WEEKLY_SESSION_TARGET = 4;
+const WEEKLY_SESSION_FLOOR = 3;
+
+// Monday 00:00 local. getDay() is 0 for Sunday, so Sunday counts back six
+// days rather than forward one.
+function weekStartMonday(now) {
+  const today = now || new Date();
+  const d = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const dow = d.getDay();
+  d.setDate(d.getDate() - (dow === 0 ? 6 : dow - 1));
+  return d;
+}
+function weekProgress(history, now) {
+  const start = weekStartMonday(now);
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7);
+  // Counted off the same history everything else reads, with no new storage,
+  // and keyed on type+date — the dedup rule (see CLAUDE.md), so a record that
+  // arrived twice through sync cannot inflate the count.
+  const seen = new Set();
+  let legs = false;
+  (history || []).forEach(h => {
+    const t = parseSessionDate(h.date);
+    if (!t || isNaN(t.getTime())) return;
+    const day = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    if (day < start || day >= end) return;
+    const key = h.type + "|" + h.date;
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (h.type === "legs") legs = true;
+  });
+  return {
+    count: seen.size,
+    legs,
+    target: WEEKLY_SESSION_TARGET,
+    floor: WEEKLY_SESSION_FLOOR,
+    metTarget: seen.size >= WEEKLY_SESSION_TARGET,
+    metFloor: seen.size >= WEEKLY_SESSION_FLOOR
+  };
 }
 function rpeColor(rpe) {
   const r = parseFloat(rpe);
@@ -5910,7 +5959,39 @@ function SessionScreen({
     [...history].sort((a, b) => parseSessionDate(b.date) - parseSessionDate(a.date)).forEach(h => {
       if (!lastByType[h.type]) lastByType[h.type] = h;
     });
+    const week = weekProgress(history);
     return /*#__PURE__*/ /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: "flex",
+        alignItems: "baseline",
+        flexWrap: "wrap",
+        gap: 8,
+        marginBottom: 12
+      }
+    }, /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 11,
+        color: "#999",
+        textTransform: "uppercase",
+        letterSpacing: 0.4
+      }
+    }, "This week"), /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 15,
+        fontWeight: 600,
+        color: week.metTarget ? "#3B6D11" : "#111"
+      }
+    }, week.count, " of ", week.target), /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 11,
+        color: week.metFloor ? "#185FA5" : "#aaa"
+      }
+    }, week.metTarget ? "target met" : week.metFloor ? "floor met" : `floor ${week.floor}`), /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 11,
+        color: week.legs ? "#3B6D11" : "#aaa"
+      }
+    }, week.legs ? "legs \u2713" : "legs not yet")), /*#__PURE__*/React.createElement("div", {
       style: S.label
     }, "Start session"), /*#__PURE__*/React.createElement("div", {
       style: {
