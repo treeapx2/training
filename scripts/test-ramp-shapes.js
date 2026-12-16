@@ -171,8 +171,12 @@ async function checkTheFourTabulatedPatterns() {
 // The Phase 1 tables, asserted against the authored BLOCK data rather than
 // against whatever the UI happens to render — a set count that drifts here is
 // a programming change, not a rendering bug.
+// RDL and Leg Curl dropped 4 -> 3 on Dec 15 2026 under the posterior rule:
+// the 12/13 note asks to keep the posterior chain at three sets at low-medium
+// weight until tolerance builds, which also confirms the standing 10/9 note
+// that Leg Curl gets uncomfortable by the third set regardless of load.
 const EXPECTED_SETS = {
-  legs: [["Leg Press", 5], ["RDL", 4], ["Leg Extension", 5], ["Leg Curl", 4], ["Goblet Squat", 4], ["Calf Raise", 4]],
+  legs: [["Leg Press", 5], ["RDL", 3], ["Leg Extension", 5], ["Leg Curl", 3], ["Goblet Squat", 4], ["Calf Raise", 4]],
   push: [["DB Bench Press", 5], ["Skull Crusher", 4], ["Pec Fly", 4], ["Rope Pushdown", 4], ["Shoulder Press", 4], ["Lateral Raise", 4]],
   pull: [["Seated Row", 5], ["Lat Pulldown", 4], ["Cable Curl", 4], ["Hammer Curl", 4], ["DB Row", 4], ["Reverse Fly", 4]],
 };
@@ -234,12 +238,12 @@ function checkAuthoredSetCounts() {
     Object.entries(EXPECTED_SETS).map(([t, rows]) => [t, rows.reduce((a, [, n]) => a + n, 0)]),
   );
   if (totals.push !== 25) throw new Error(`Push should total 25 sets (the measured 43-minute session), got ${totals.push}`);
-  // 26 since RDL joined at 4 sets (Dec 6 2026) — Legs had the most headroom
-  // against the 45-minute lifting budget, averaging 37 minutes over its last
-  // three sessions against Push's 48.
-  if (totals.legs !== 26) throw new Error(`Legs should total 26 sets, got ${totals.legs}`);
+  // Legs went 22 -> 26 when RDL joined at 4 sets (Dec 6 2026), then 26 -> 24
+  // on Dec 15 when RDL and Leg Curl were both capped at 3 under the posterior
+  // rule. It still has the most headroom against the 45-minute lifting budget.
+  if (totals.legs !== 24) throw new Error(`Legs should total 24 sets, got ${totals.legs}`);
   if (totals.pull !== 25) throw new Error(`Pull should total 25 sets, got ${totals.pull}`);
-  console.log("PASS: session set totals are 26 legs / 25 push / 25 pull");
+  console.log("PASS: session set totals are 24 legs / 25 push / 25 pull");
 }
 
 async function checkSetCountFallbackAndLiveRamp() {
@@ -274,7 +278,8 @@ async function checkSetCountFallbackAndLiveRamp() {
   }
   console.log("PASS: the Legs opener generates its authored 5 sets as [E, E, T, T, T] in the live app");
 
-  // Leg Curl is authored at 4 -> one established set.
+  // Leg Curl was capped at 3 sets on Dec 15 2026 (posterior rule), so on Legs
+  // it is now the 3-set case: all at target, no established set.
   const curl = wrapperFor(window, "Leg Curl");
   click(window, cardHeaderIn(curl));
   await sleep(window, 40);
@@ -282,21 +287,48 @@ async function checkSetCountFallbackAndLiveRamp() {
   click(window, curlChip);
   await sleep(window, 60);
   const curlWeights = rampWeightsIn(curl);
-  if (curlWeights.length !== 4) {
-    throw new Error(`expected Leg Curl's authored 4 sets, got ${curlWeights.length}`);
+  if (curlWeights.length !== 3) {
+    throw new Error(`expected Leg Curl's authored 3 sets, got ${curlWeights.length}`);
   }
-  if (new Set(curlWeights).size !== 2 || curlWeights[1] !== curlWeights[3]) {
-    throw new Error(`expected [E, T, T, T] for a 4-set movement, got ${JSON.stringify(curlWeights)}`);
+  if (new Set(curlWeights).size !== 1) {
+    throw new Error(`expected [T, T, T] for a 3-set movement, got ${JSON.stringify(curlWeights)}`);
+  }
+  console.log("PASS: a 3-set movement generates [T, T, T] with no established set");
+  if (errors.length) throw new Error("jsdom errors: " + errors.join("; "));
+  window.close();
+}
+
+// [E, T, T, T] moved to Push once RDL and Leg Curl were capped at 3: Legs no
+// longer has a 4-set movement outside its superset, and a pair runs every set
+// at target by design. Skull Crusher is the 4-set standalone, and it is not at
+// a rack ceiling, so it still generates a two-weight ramp.
+async function checkFourSetShapeAndInSessionAdditions() {
+  const { window, errors } = await mount();
+  click(window, byText(window, "button", "Push"));
+  await sleep(window, 60);
+  const sc = wrapperFor(window, "Skull Crusher");
+  click(window, cardHeaderIn(sc));
+  await sleep(window, 40);
+  const chip = Array.from(sc.querySelectorAll("button")).find((b) => b.textContent.includes("★"));
+  if (!chip) throw new Error("no suggested chip on Skull Crusher");
+  click(window, chip);
+  await sleep(window, 60);
+  const weights = rampWeightsIn(sc);
+  if (weights.length !== 4) {
+    throw new Error(`expected Skull Crusher's authored 4 sets, got ${weights.length}`);
+  }
+  if (new Set(weights).size !== 2 || weights[1] !== weights[3]) {
+    throw new Error(`expected [E, T, T, T] for a 4-set movement, got ${JSON.stringify(weights)}`);
   }
   console.log("PASS: a 4-set movement generates [E, T, T, T]");
 
   // In-session adjustability: the owner explicitly wants to add work when
   // time permits, and doing so must not introduce a third weight.
-  const addBtn = Array.from(curl.querySelectorAll("button")).find((b) => b.textContent.trim().startsWith("+"));
+  const addBtn = Array.from(sc.querySelectorAll("button")).find((b) => b.textContent.trim().startsWith("+"));
   if (!addBtn) throw new Error("no add-set affordance on a movement card");
   click(window, addBtn);
   await sleep(window, 60);
-  const grown = rampWeightsIn(curl);
+  const grown = rampWeightsIn(sc);
   if (grown.length !== 5) throw new Error(`expected 5 sets after adding one, got ${grown.length}`);
   if (new Set(grown).size !== 2) {
     throw new Error(`adding a set introduced a third weight: ${JSON.stringify(grown)}`);
@@ -354,6 +386,7 @@ async function main() {
   await checkTheFourTabulatedPatterns();
   checkAuthoredSetCounts();
   await checkSetCountFallbackAndLiveRamp();
+  await checkFourSetShapeAndInSessionAdditions();
   await checkSupersetMembersUseTheSameTable();
   console.log("ALL PASS");
 }
