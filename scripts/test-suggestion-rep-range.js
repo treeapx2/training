@@ -327,8 +327,55 @@ async function checkOct5ProbeInTheCommittedLog() {
   window.close();
 }
 
+// A CONFIGURED REP TARGET THE MOVEMENT NEVER REACHES IS A SILENT DEAD END
+// (CHANGES-2026-12-15, Phase 2).
+//
+// Reverse Fly was configured reps: 12 and had logged exactly 10 on every set
+// at 15 lb since September -- 28 consecutive sets, RPE 6-7, never once short
+// of its own pace. The engine scored 10 against a 12-rep target as a miss
+// every session, so the movement could never hit the floor, never qualify for
+// `up`, and sat on `hold` forever. It never failed; it just never qualified.
+// Same failure mode as the Calf Raise rep-target fix in September.
+//
+// Asserted as the invariant rather than as "Reverse Fly suggests up today",
+// which would go stale the moment the owner takes the chip and moves to 20:
+// the configured target must be a rep count the movement actually reaches at
+// its own working weight, so a qualifying session is possible at all.
+async function checkConfiguredRepsAreReachable() {
+  const { window } = await mount();
+  const hist = JSON.parse(fs.readFileSync(path.join(repoRoot, "sessions.json"), "utf8"));
+  const mov = window.movementDefFor("Reverse Fly");
+  if (!mov) throw new Error("no library definition for Reverse Fly");
+  const derived = window.deriveCurrentWeight(hist, mov);
+  if (!(derived > 0)) throw new Error("Reverse Fly has no derived baseline");
+
+  const sums = window.movementSessionSummaries(hist, "Reverse Fly", mov.reps);
+  const recent = sums.slice(0, 3);
+  if (recent.length < 3) throw new Error("expected at least three Reverse Fly sessions in the log");
+  const qualifying = recent.filter((x) => x.hitTarget).length;
+  if (qualifying === 0) {
+    throw new Error(
+      `Reverse Fly's configured ${mov.reps}-rep target is not reached in any of its last ` +
+        "three sessions, so it can never qualify for anything -- the dead end is back",
+    );
+  }
+  if (!recent.every((x) => x.hitFloor)) {
+    throw new Error("Reverse Fly should clear its own rep floor in every recent session");
+  }
+  const call = window.suggestChip(hist, "Reverse Fly", mov.reps);
+  if (call === "down") {
+    throw new Error(`Reverse Fly suggests ${call} despite clearing its rep floor every session`);
+  }
+  console.log(
+    `PASS: Reverse Fly's ${mov.reps}-rep target is reached in ${qualifying}/3 recent sessions ` +
+      `at ${derived} lb, and it suggests ${call} rather than being stuck`,
+  );
+  window.close();
+}
+
 async function main() {
   await checkChestPressFixtureYieldsHoldNotDown();
+  await checkConfiguredRepsAreReachable();
   await checkFreshJumpInConsolidationRangeYieldsHold();
   await checkSameShortfallWithoutAJumpYieldsDown();
   await checkBelowConsolidationFloorOrHighRpeStillYieldsDown();

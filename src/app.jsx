@@ -87,7 +87,7 @@ const BLOCK = {
         { name: "Cable Curl", current: "57.5 lb", increment: 5, reps: 10, sets: 4, target: "57.5×8 @ RPE 7 (11/18, 11/23), inside the Hammer Curl superset. Runs third now rather than last. Uses the thin silver bar; Dumbbell Curl is the substitute when it is taken." },
         { name: "Hammer Curl", current: "25 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "25×10 @ RPE 6 (11/23) down to 25×4 (11/30) depending on which half of the pair it runs. Order within the pair is interchangeable — whichever goes second is the hard one." },
         { name: "DB Row", current: "50 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "50×8 @ RPE 6-7 (10/31, 11/30). 50 is the top of the rack, so no increase is offered. Hand-linked with Reverse Fly most sessions — supersetted for time, not matched for load." },
-        { name: "Reverse Fly", current: "15 lb/hand", steps: DUMBBELL_STEPS, reps: 12, sets: 4, target: "15×10 @ RPE 6, stable. Supplementary to DB Row; a plateau here is expected. Never share weight with DB Row — they are three rack steps apart." }
+        { name: "Reverse Fly", current: "15 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "15×10 @ RPE 6, stable. Supplementary to DB Row; a plateau here is expected. Never share weight with DB Row — they are three rack steps apart. Rep target corrected 12→10 on 12/15/2026: all 28 of the last sets at 15 logged exactly 10 reps, so a 12-rep target scored every session as a miss and the movement could never qualify for anything." }
       ]
     }
   }
