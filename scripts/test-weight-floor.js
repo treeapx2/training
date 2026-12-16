@@ -199,7 +199,10 @@ async function checkFloorHoldsAgainstTheRealLog() {
             `A floor must not raise a baseline — re-author the floor or the program.`,
         );
       }
-      const down = window.stepWeight(m, hold, -1);
+      // stepTarget, not stepWeight: the floor governs targets. stepWeight is
+      // pure rack mechanics and is deliberately unclamped, so the warm-up can
+      // still sit beneath the floor.
+      const down = window.stepTarget(m, hold, -1);
       if (down < m.floor) {
         throw new Error(`${m.name} offers ${down}, below its floor of ${m.floor}`);
       }
@@ -209,35 +212,65 @@ async function checkFloorHoldsAgainstTheRealLog() {
       // its floor, so that floor only binds on the next step. Seated Row's
       // and Lat Pulldown's bind immediately (135 -> 150).
       const bare = { ...m, floor: undefined };
-      if (!(window.stepWeight(bare, m.floor, -1) < m.floor)) {
+      if (!(window.stepTarget(bare, m.floor, -1) < m.floor)) {
         throw new Error(
           `${m.name}'s floor of ${m.floor} is dead config — nothing steps below it even without the floor`,
         );
       }
-      if (window.stepWeight(m, m.floor, -1) !== m.floor) {
-        throw new Error(`${m.name} steps below its own floor from the floor itself`);
+      if (window.stepTarget(m, m.floor, -1) !== m.floor) {
+        throw new Error(`${m.name} offers a target below its own floor from the floor itself`);
       }
       if (window.canStepDownFrom(m, m.floor)) {
         throw new Error(`${m.name} still reports a step down available at its floor`);
       }
     });
-  // The ramp's established weight is the other place a retired weight could
-  // reach the screen.
+  // THE RAMP: working sets ("W") are governed by the floor; established sets
+  // ("E") are the WARM-UP and are deliberately not. The floor came from "need
+  // to hit at least 150 on the seated rows and lat pulldowns" -- where the
+  // working sets land, not a ban on ever racking 135. Clamping E too produced
+  // five cold sets at the working weight, which is worse than the pattern the
+  // floor replaced.
   movs
     .filter((m) => m.floor)
     .forEach((m) => {
       const hold = window.deriveCurrentWeight(LOG, m);
       [hold, m.floor].forEach((target) => {
-        window.buildRamp(m, target, { setCount: m.sets || 5 }).forEach((row) => {
-          if (Number(row.weight) < m.floor) {
-            throw new Error(
-              `${m.name}'s ramp at target ${target} contains ${row.weight}, below its floor`,
-            );
-          }
-        });
+        const ramp = window.buildRamp(m, target, { setCount: m.sets || 5 });
+        ramp
+          .filter((row) => row.type === "W")
+          .forEach((row) => {
+            if (Number(row.weight) < m.floor) {
+              throw new Error(
+                `${m.name}'s ramp at target ${target} works ${row.weight}, below its floor`,
+              );
+            }
+          });
       });
     });
-  console.log("PASS: every floor sits under its real baseline, and no chip or ramp weight breaches it");
+  // And the warm-up really is still there at a 5-set movement, rather than
+  // collapsing into the working weight.
+  const warmUpCases = movs.filter((m) => m.floor && (m.sets || 5) >= 5);
+  if (!warmUpCases.length) throw new Error("no 5-set floored movement to check the warm-up on");
+  warmUpCases.forEach((m) => {
+    const ramp = window.buildRamp(m, m.floor, { setCount: m.sets });
+    const established = ramp.filter((row) => row.type === "E");
+    if (established.length !== 2) {
+      throw new Error(`${m.name} at its floor should keep 2 established sets, got ${established.length}`);
+    }
+    established.forEach((row) => {
+      if (Number(row.weight) >= m.floor) {
+        throw new Error(
+          `${m.name}'s warm-up sits at ${row.weight}, at or above its floor of ${m.floor} — ` +
+            "the floor is clamping the established weight again, which gives cold sets at the working weight",
+        );
+      }
+    });
+    const distinct = new Set(ramp.map((row) => row.weight));
+    if (distinct.size !== 2) {
+      throw new Error(`${m.name}'s ramp at its floor should hold two weights, got ${[...distinct]}`);
+    }
+  });
+  console.log("PASS: working sets respect the floor, the warm-up sits below it, and the ramp keeps two weights");
   if (errors.length) throw new Error("jsdom errors: " + errors.join("; "));
   window.close();
 }
@@ -257,7 +290,7 @@ function checkNeverClampsUpward() {
       [SR, 120],
       [DB, 30],
     ].forEach(([mov, value]) => {
-      const stepped = window.stepWeight(mov, value, -1);
+      const stepped = window.stepTarget(mov, value, -1);
       if (stepped > value) {
         throw new Error(
           `${mov.name} stepping down from ${value} returned ${stepped} — a floor must never raise a weight`,
@@ -265,8 +298,16 @@ function checkNeverClampsUpward() {
       }
     });
     // Stepping UP is untouched by a floor.
-    if (window.stepWeight(SR, 150, 1) !== 165) throw new Error("a floor changed an upward step");
-    if (window.stepWeight(DB, 45, 1) !== 50) throw new Error("a floor changed an upward step");
+    if (window.stepTarget(SR, 150, 1) !== 165) throw new Error("a floor changed an upward step");
+    if (window.stepTarget(DB, 45, 1) !== 50) throw new Error("a floor changed an upward step");
+    // stepWeight itself must stay pure mechanics — if the floor leaks back
+    // into it, buildRamp's established weight gets clamped again.
+    if (window.stepWeight(SR, 150, -1) !== 135) {
+      throw new Error("stepWeight is clamping — the floor belongs in stepTarget only");
+    }
+    if (window.stepWeight(DB, 45, -1) !== 40) {
+      throw new Error("stepWeight is clamping — the floor belongs in stepTarget only");
+    }
     console.log("PASS: a floor never clamps upward and never touches an upward step");
     window.close();
   });

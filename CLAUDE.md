@@ -288,8 +288,11 @@ subprocess:
   lands on the floor rather than past it; the chip **dropped entirely** at the
   floor rather than rendered as a no-op; a `down` star withheld with it, with
   a negative control proving the same history still suggests `down` without
-  the floor; ramp generation clamped; a floor never clamping upward and never
-  touching an upward step; a floor above the real baseline failing loudly as a
+  the floor; a ramp whose **working** sets respect the floor while its
+  established sets sit below it, keeping two weights (and `stepWeight` itself
+  asserted to stay unclamped, since the floor leaking back into it is what
+  produced five cold sets at the working weight first time round); a floor
+  never clamping upward and never touching an upward step; a floor above the real baseline failing loudly as a
   configuration error; and a 95 lb set logging unaltered under a 150 lb floor.
   See **Target picker** → "Weight floor".
 - **#28** `scripts/test-progress-report.js` — the report is DERIVED, not
@@ -1339,10 +1342,25 @@ below again.
   deliberate light day is a real thing (see "Light day"). Check #29 logs a 95
   lb set under the 150 lb floor and asserts it is neither rewritten nor
   warned about.
-- **The clamp lives in `stepWeight`, for downward steps only** — the one
-  place every downward offer goes through, so the `down` chip, the
-  established weight in a ramp, the light day's step and the ladder's bottom
-  rung are all covered by one rule rather than four.
+- **The floor governs a TARGET, not every weight the app can name.**
+  `stepTarget(mov, value, n)` is the floor-aware step and every site that
+  offers the owner a target goes through it: the `down` chip (standalone and
+  shared), `movementOutlook`, `handleChipTap`, the light day, and the ladder's
+  bottom rung. `stepWeight` stays pure rack mechanics.
+
+  It was written into `stepWeight` itself first, which also clamped
+  `buildRamp`'s established weight — so `down` from 165 on Seated Row gave
+  **five cold sets at 150** instead of `135, 135, 150, 150, 150`. That is
+  worse than the pattern the floor replaced. The note behind the floor is
+  about where the **working** sets land, not a ban on ever racking 135;
+  warming up beneath the floor is normal and stays available. Check #29
+  asserts the `W` sets respect the floor, the `E` sets sit below it, and the
+  ramp still holds two weights.
+- **`handleUnavailable` is deliberately NOT clamped.** "Unavailable" is the
+  owner saying the rack does not have the weight — the one case a floor must
+  not block, since clamping would leave them with a button that does nothing.
+  It records `substituted` and is excluded from the baseline, so it cannot
+  lower anything retroactively either.
 - **At the floor the `down` chip is not rendered at all**, rather than
   rendered as a no-op. Same rule `applyCeilingDowngrade` enforces at the top
   of the rack, and the same mistake the ladder's stage-0 chip made first time
@@ -1355,9 +1373,6 @@ below again.
   `Math.max(stepped, Math.min(floor, value))`. A floor above a movement's
   derived baseline is reported as a configuration error by check #29's
   tripwire rather than silently raising the baseline.
-- **At the floor a ramp runs every set at the floor**, since there is no
-  established step beneath it. Degenerate but correct, and the mirror of the
-  ladder's "every set at the ceiling" at the other end.
 
 **Two notes that look like floors and are not**: 5/3 *"no 45s available for
 DB Row"* and 8/16 *"45s not available"* for Goblet Squat. Those are rack

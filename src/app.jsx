@@ -2556,7 +2556,9 @@ function ladderFor(history, mov) {
     // 4x8 the real escape is a lighter weight, so that is what `down` offers,
     // and taking it drops the movement out of the ladder for the session.
     canStepDown: stage > 0,
-    weightBelow: stepWeight(mov, weight, -1),
+    // A target: taking it steps off the ladder onto a weight, so the floor
+    // applies.
+    weightBelow: stepTarget(mov, weight, -1),
     stageFor: (choice) =>
       ladderStageShape(
         Math.max(stage + (choice === "up" ? 1 : choice === "down" ? -1 : 0), 0),
@@ -2622,7 +2624,7 @@ function movementOutlook(history, mov, opts) {
     call === "up"
       ? stepWeight(mov, hold, 1)
       : call === "down"
-        ? stepWeight(mov, hold, -1)
+        ? stepTarget(mov, hold, -1)
         : hold;
   const unit = weightLabelFor(mov);
   return {
@@ -2667,25 +2669,36 @@ function floorFor(mov) {
 // True when the floor still leaves somewhere to go. Used to drop the `down`
 // chip entirely rather than render one that does nothing — the same no-op the
 // ceiling rules exist to prevent at the other end of the rack.
+// The floor applies to a TARGET, not to every weight the app can name.
+//
+// It was first written into stepWeight itself, which also clamped the
+// established (warm-up) weight in a two-weight ramp — so `down` from 165 on
+// Seated Row produced five cold sets at 150 instead of 135, 135, 150, 150,
+// 150. That is worse than the pattern it replaced. The note behind the floor
+// is "need to hit at least 150 on the seated rows and lat pulldowns", which is
+// about where the WORKING sets land, not a ban on ever racking 135: warming up
+// beneath the floor is normal and stays available.
+//
+// So stepWeight stays pure mechanics and stepTarget carries the floor. Every
+// site that offers the owner a target goes through stepTarget; buildRamp's
+// established weight deliberately does not.
+function stepTarget(mov, value, n) {
+  const stepped = stepWeight(mov, value, n);
+  if (n >= 0) return stepped;
+  const floor = floorFor(mov);
+  if (floor === null) return stepped;
+  // Never clamp UPWARD. A value already under the floor means either a
+  // configuration error or a weight the owner logged by hand, and raising it
+  // here would silently overrule both.
+  return Math.max(stepped, Math.min(floor, value));
+}
+
 function canStepDownFrom(mov, value) {
   if (!(value > 0)) return true;
-  return stepWeight(mov, value, -1) < value;
+  return stepTarget(mov, value, -1) < value;
 }
 
 function stepWeight(mov, value, n) {
-  // The floor clamp is applied here, in the one place every downward offer
-  // goes through: the `down` chip, the established weight in a ramp, the light
-  // day's step, and the ladder's bottom rung.
-  if (n < 0) {
-    const floor = floorFor(mov);
-    if (floor !== null) {
-      const stepped = stepWeight({ ...mov, floor: undefined }, value, n);
-      // Never clamp UPWARD. A value already under the floor means either a
-      // configuration error or a weight the owner logged by hand, and raising
-      // it here would silently overrule both.
-      return Math.max(stepped, Math.min(floor, value));
-    }
-  }
   if (mov.steps) {
     const steps = mov.steps;
     let idx = steps.indexOf(value);
@@ -2761,6 +2774,9 @@ function buildRamp(mov, targetWeight, opts) {
   // Reading isSuperset off the caller rather than the movement keeps buildRamp
   // pure; useMovementPicker passes the movement's own supersetId through.
   const T = targetWeight;
+  // stepWeight, NOT stepTarget: the established sets are the warm-up, and
+  // warming up beneath a weight floor is normal. The floor governs where the
+  // working sets land.
   const E = stepWeight(mov, targetWeight, -1);
   const established = ladder
     ? 0
@@ -2991,7 +3007,7 @@ function ChipPicker({ mov, history, chipChoice, suggested, onChipTap }) {
         up: ladder.stageFor("up").label,
       }
     : {
-        down: stepWeight(mov, hold, -1),
+        down: stepTarget(mov, hold, -1),
         hold,
         up: stepWeight(mov, hold, 1),
       };
@@ -3556,7 +3572,11 @@ function useMovementPicker(mov, history, position, total, onChange) {
     }
     const hold = deriveCurrentWeight(history, mov);
     const newWeight =
-      choice === "hold" ? hold : stepWeight(mov, hold, choice === "up" ? 1 : -1);
+      choice === "hold"
+        ? hold
+        : choice === "up"
+          ? stepWeight(mov, hold, 1)
+          : stepTarget(mov, hold, -1);
     if (done) {
       const ok = window.confirm(
         "Changing the target weight regenerates today's ramp. Logged sets are kept, not discarded. Continue?",
@@ -3634,6 +3654,11 @@ function useMovementPicker(mov, history, position, total, onChange) {
   // target decision.
   const handleUnavailable = () => {
     if (targetWeight == null) return;
+    // stepWeight, NOT stepTarget. "Unavailable" is the owner saying the rack
+    // does not have the weight, which is the one case a floor must not block —
+    // clamping here would leave them with a button that does nothing. It is
+    // recorded as `substituted` and excluded from the baseline, so it cannot
+    // retroactively lower anything either.
     const lower = stepWeight(mov, targetWeight, -1);
     applyTarget(chipChoice, lower);
     setSubstituted(true);
@@ -4099,7 +4124,7 @@ function SupersetRow({
     && stepDistance(movA, sharedHold, deriveCurrentWeight(history, movB)) <= SHARED_WEIGHT_MAX_STEPS;
   const [weightsLinked, setWeightsLinked] = useState(sharedCloseEnough);
   const sharedChipValues = {
-    down: stepWeight(movA, sharedHold, -1),
+    down: stepTarget(movA, sharedHold, -1),
     hold: sharedHold,
     up: stepWeight(movA, sharedHold, 1),
   };
@@ -5368,7 +5393,7 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
       if (m._skipped) return;
       const hold = deriveCurrentWeight(history, m);
       if (!(hold > 0)) return;
-      const next = stepWeight(m, hold, -1);
+      const next = stepTarget(m, hold, -1);
       m._suggested = movementSuggestion(history, m, i, sessionMovements.length);
       m._chipChoice = "down";
       m._targetWeight = next;
