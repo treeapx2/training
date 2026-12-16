@@ -29,6 +29,7 @@
     "test:session-chrome": "node scripts/test-session-chrome.js",
     "test:rep-ladder": "node scripts/test-rep-ladder.js",
     "test:progress-report": "node scripts/test-progress-report.js",
+    "test:weight-floor": "node scripts/test-weight-floor.js",
     "prepare": "git config core.hooksPath githooks"
   },
   "devDependencies": {

@@ -425,4 +425,16 @@ check("28. progress report (test-progress-report.js)", () => {
   );
 });
 
+// 29. The per-movement weight floor: three notes in the log retire a weight
+// outright, and the `down` chip could still offer one. Also pins that NO other
+// movement gained a floor -- two notes use similar language but are rack
+// availability on one day, which `substituted` already handles.
+check("29. weight floor (test-weight-floor.js)", () => {
+  execFileSync(
+    process.execPath,
+    [path.join(repoRoot, "scripts", "test-weight-floor.js")],
+    { stdio: "pipe" },
+  );
+});
+
 process.exit(failed ? 1 : 0);

@@ -331,8 +331,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 // see build.js) so a stale cached build is identifiable on the device
 // instead of silently running fixed-but-not-yet-deployed code.
 const BUILD_INFO = {
-  sha: "4acc8f9",
-  builtAt: "2026-12-16T19:40:43.665Z"
+  sha: "e773330",
+  builtAt: "2026-12-16T20:04:20.064Z"
 };
 function formatBuildStamp() {
   const d = new Date(BUILD_INFO.builtAt);
@@ -422,6 +422,7 @@ const BLOCK = {
         steps: DUMBBELL_STEPS,
         reps: 10,
         sets: 5,
+        floor: 45,
         target: "50×10 @ RPE 6-7 (11/22, 11/27). 50 is the top of the rack, so no increase is offered — progress here means reps. Opener and the primary chest movement."
       }, {
         name: "Skull Crusher",
@@ -471,6 +472,7 @@ const BLOCK = {
         increment: 15,
         reps: 10,
         sets: 5,
+        floor: 150,
         target: "165×10 @ RPE 7 (11/30) and 165×8 @ RPE 7 (11/18) — the engine suggests 180. Run it FIRST."
       }, {
         name: "Lat Pulldown",
@@ -478,6 +480,7 @@ const BLOCK = {
         increment: 15,
         reps: 10,
         sets: 4,
+        floor: 150,
         target: "165×8 @ RPE 8 (11/18, 11/30), with 150×10 @ RPE 6 in between. Build clean 10s at 165."
       }, {
         name: "Cable Curl",
@@ -2701,6 +2704,13 @@ function stepDistance(mov, a, b) {
 // per hand, so stepWeight snaps 70 into the array before stepping and the `up`
 // chip comes back as 50 — lower than hold. Suggesting that is worse than
 // suggesting a no-op.
+// The floor's counterpart to applyCeilingDowngrade: with no `down` chip on
+// screen, a `down` star would point at nothing.
+function applyFloorDowngrade(suggested, mov, holdWeight) {
+  if (suggested !== "down") return suggested;
+  if (!mov || !(holdWeight > 0)) return suggested;
+  return canStepDownFrom(mov, holdWeight) ? suggested : "hold";
+}
 function applyCeilingDowngrade(suggested, mov, holdWeight) {
   if (suggested !== "up") return suggested;
   if (!mov || !(holdWeight > 0)) return suggested;
@@ -2935,7 +2945,8 @@ function movementSuggestion(history, mov, position, total) {
   if (typeof position === "number" && typeof total === "number") {
     call = applyPositionalDowngrade(call, position, total);
   }
-  return applyCeilingDowngrade(call, mov, deriveCurrentWeight(history, mov));
+  const hold = deriveCurrentWeight(history, mov);
+  return applyFloorDowngrade(applyCeilingDowngrade(call, mov, hold), mov, hold);
 }
 function movementOutlook(history, mov, opts) {
   const o = opts || {};
@@ -2976,7 +2987,48 @@ function movementOutlook(history, mov, opts) {
 // entry first if `value` isn't itself in it; everything else steps by its
 // fixed `increment`, clamped at the increment itself (never zero or
 // negative).
+// PER-MOVEMENT WEIGHT FLOOR (CHANGES-2026-12-17, Phase 1).
+//
+// Three notes in the log retire a weight outright — "45s and 50s only from now
+// on" (DB Bench, 9/13), "need to hit at least 150 on the seated rows and lat
+// pulldowns from now on" (10/10) — and the `down` chip could still offer one.
+//
+// A floor constrains what the app OFFERS, never what the owner can LOG. It is
+// read on the way down only; manual entry of a lighter set is untouched, and a
+// deliberate light day is a real thing (see `lightDay`).
+//
+// Deliberately NOT encoded: 5/3 "no 45s available for DB Row" and 8/16 "45s
+// not available" for Goblet Squat. Those are rack availability on one day,
+// which `substituted` already handles — the opposite of a retirement.
+function floorFor(mov) {
+  const f = mov && mov.floor;
+  return typeof f === "number" && f > 0 ? f : null;
+}
+
+// True when the floor still leaves somewhere to go. Used to drop the `down`
+// chip entirely rather than render one that does nothing — the same no-op the
+// ceiling rules exist to prevent at the other end of the rack.
+function canStepDownFrom(mov, value) {
+  if (!(value > 0)) return true;
+  return stepWeight(mov, value, -1) < value;
+}
 function stepWeight(mov, value, n) {
+  // The floor clamp is applied here, in the one place every downward offer
+  // goes through: the `down` chip, the established weight in a ramp, the light
+  // day's step, and the ladder's bottom rung.
+  if (n < 0) {
+    const floor = floorFor(mov);
+    if (floor !== null) {
+      const stepped = stepWeight({
+        ...mov,
+        floor: undefined
+      }, value, n);
+      // Never clamp UPWARD. A value already under the floor means either a
+      // configuration error or a weight the owner logged by hand, and raising
+      // it here would silently overrule both.
+      return Math.max(stepped, Math.min(floor, value));
+    }
+  }
   if (mov.steps) {
     const steps = mov.steps;
     let idx = steps.indexOf(value);
@@ -3266,12 +3318,19 @@ function ChipPicker({
     hold,
     up: stepWeight(mov, hold, 1)
   };
+  // At a weight floor there is no `down` to offer, so the chip is DROPPED
+  // rather than rendered as a no-op (CHANGES-2026-12-17, Phase 1) — the row
+  // becomes two chips. A ladder's bottom rung is the same case one level
+  // down: its `down` steps off the ladder to `weightBelow`, which a floor can
+  // block too.
+  const canDown = ladder ? ladder.canStepDown || ladder.weightBelow < ladder.weight : canStepDownFrom(mov, hold);
+  const choices = canDown ? ["down", "hold", "up"] : ["hold", "up"];
   return /*#__PURE__*/ /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: 8
     }
-  }, ["down", "hold", "up"].map(choice =>
+  }, choices.map(choice =>
   /*#__PURE__*/
   /*#__PURE__*/
   React.createElement("button", {
@@ -3294,7 +3353,7 @@ function ChipPicker({
       gap: 8,
       marginTop: 4
     }
-  }, ["down", "hold", "up"].map(choice =>
+  }, choices.map(choice =>
   /*#__PURE__*/
   /*#__PURE__*/
   React.createElement("div", {
@@ -4167,6 +4226,13 @@ function SupersetRow({
   // exercises, which is meaningless for a machine/cable movement.
   const isFreeWeightPair = !!movA.steps && !!movB.steps;
   const sharedHold = deriveCurrentWeight(history, movA);
+  // A floor on either member blocks the shared step down — the whole point of
+  // the shared row is that both movements take the same literal weight. No
+  // floored movement sits in an adjacent dumbbell pair today, so this is
+  // latent; it is here so the shared row cannot become the one place a
+  // retired weight is still offered.
+  const sharedCanDown = canStepDownFrom(movA, sharedHold) && canStepDownFrom(movB, sharedHold);
+  const sharedChoices = sharedCanDown ? ["down", "hold", "up"] : ["hold", "up"];
   // ...but only linked BY DEFAULT when the two movements actually train at
   // comparable loads (Oct 12 2026 notes review).
   //
@@ -4367,7 +4433,7 @@ function SupersetRow({
       display: "flex",
       gap: 8
     }
-  }, ["down", "hold", "up"].map(choice =>
+  }, sharedChoices.map(choice =>
   /*#__PURE__*/
   /*#__PURE__*/
   React.createElement("button", {
@@ -4390,7 +4456,7 @@ function SupersetRow({
       gap: 8,
       marginTop: 4
     }
-  }, ["down", "hold", "up"].map(choice =>
+  }, sharedChoices.map(choice =>
   /*#__PURE__*/
   /*#__PURE__*/
   React.createElement("div", {

@@ -53,7 +53,7 @@ const BLOCK = {
       bg: "#E6F1FB",
       rest: "opener 150s \u00b7 movement 2 120s \u00b7 movements 3\u20134 90s \u00b7 superset 60s after each pair \u00b7 60s between sets at the established weight",
       movements: [
-        { name: "DB Bench Press", current: "50 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 5, target: "50×10 @ RPE 6-7 (11/22, 11/27). 50 is the top of the rack, so no increase is offered — progress here means reps. Opener and the primary chest movement." },
+        { name: "DB Bench Press", current: "50 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 5, floor: 45, target: "50×10 @ RPE 6-7 (11/22, 11/27). 50 is the top of the rack, so no increase is offered — progress here means reps. Opener and the primary chest movement." },
         { name: "Skull Crusher", current: "25 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "Alternating 20 and 25: 25×8 @ RPE 7 (11/22, 12/1), 20×10 @ RPE 6 (11/16, 11/27). The 11/22 note reads \"25 is too heavy\" — 25 is there for 8, not yet for 10. Runs second, ahead of Pec Fly and the pushdowns, because it drops every time it follows them (9/8)." },
         { name: "Pec Fly", current: "165 lb", increment: 15, reps: 10, sets: 4, target: "165×10 @ RPE 6-7 confirmed (11/22, 11/27). An increase was offered at 165 and declined twice (11/27, then 12/1 at RPE 8-9), so it is suppressed until the chip is taken or the weight moves." },
         { name: "Rope Pushdown", current: "47.5 lb", increment: 5, reps: 10, sets: 4, target: "Worked at 47.5 — 12/10 ran 47.5×10×4 @ RPE 7-8, the cleanest session in weeks. The engine derives 52.5 off 12/6's FIRST set at that weight (52.5×8 @8, 8 @8, then 4 @9), so the hold chip reads 52.5 while the session reads 47.5. 52.5 has now been tapped twice (11/27, 12/10) and worked neither time — the divergence the 12/15 work order asked to start recording." },
@@ -67,8 +67,8 @@ const BLOCK = {
       bg: "#EEEDFE",
       rest: "opener 150s \u00b7 movement 2 120s \u00b7 movements 3\u20134 90s \u00b7 superset 60s after each pair \u00b7 60s between sets at the established weight",
       movements: [
-        { name: "Seated Row", current: "165 lb", increment: 15, reps: 10, sets: 5, target: "165×10 @ RPE 7 (11/30) and 165×8 @ RPE 7 (11/18) — the engine suggests 180. Run it FIRST." },
-        { name: "Lat Pulldown", current: "165 lb", increment: 15, reps: 10, sets: 4, target: "165×8 @ RPE 8 (11/18, 11/30), with 150×10 @ RPE 6 in between. Build clean 10s at 165." },
+        { name: "Seated Row", current: "165 lb", increment: 15, reps: 10, sets: 5, floor: 150, target: "165×10 @ RPE 7 (11/30) and 165×8 @ RPE 7 (11/18) — the engine suggests 180. Run it FIRST." },
+        { name: "Lat Pulldown", current: "165 lb", increment: 15, reps: 10, sets: 4, floor: 150, target: "165×8 @ RPE 8 (11/18, 11/30), with 150×10 @ RPE 6 in between. Build clean 10s at 165." },
         { name: "Cable Curl", current: "57.5 lb", increment: 5, reps: 10, sets: 4, target: "57.5×8 @ RPE 7 (11/18, 11/23), inside the Hammer Curl superset. Runs third now rather than last. Uses the thin silver bar; Dumbbell Curl is the substitute when it is taken." },
         { name: "Hammer Curl", current: "25 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "25×10 @ RPE 6 (11/23) down to 25×4 (11/30) depending on which half of the pair it runs. Order within the pair is interchangeable — whichever goes second is the hard one." },
         { name: "DB Row", current: "50 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "50×8 @ RPE 6-7 (10/31, 11/30). 50 is the top of the rack, so no increase is offered. Hand-linked with Reverse Fly most sessions — supersetted for time, not matched for load." },
@@ -2340,6 +2340,14 @@ function stepDistance(mov, a, b) {
 // per hand, so stepWeight snaps 70 into the array before stepping and the `up`
 // chip comes back as 50 — lower than hold. Suggesting that is worse than
 // suggesting a no-op.
+// The floor's counterpart to applyCeilingDowngrade: with no `down` chip on
+// screen, a `down` star would point at nothing.
+function applyFloorDowngrade(suggested, mov, holdWeight) {
+  if (suggested !== "down") return suggested;
+  if (!mov || !(holdWeight > 0)) return suggested;
+  return canStepDownFrom(mov, holdWeight) ? suggested : "hold";
+}
+
 function applyCeilingDowngrade(suggested, mov, holdWeight) {
   if (suggested !== "up") return suggested;
   if (!mov || !(holdWeight > 0)) return suggested;
@@ -2565,7 +2573,8 @@ function movementSuggestion(history, mov, position, total) {
   if (typeof position === "number" && typeof total === "number") {
     call = applyPositionalDowngrade(call, position, total);
   }
-  return applyCeilingDowngrade(call, mov, deriveCurrentWeight(history, mov));
+  const hold = deriveCurrentWeight(history, mov);
+  return applyFloorDowngrade(applyCeilingDowngrade(call, mov, hold), mov, hold);
 }
 
 function movementOutlook(history, mov, opts) {
@@ -2618,7 +2627,46 @@ function movementOutlook(history, mov, opts) {
 // entry first if `value` isn't itself in it; everything else steps by its
 // fixed `increment`, clamped at the increment itself (never zero or
 // negative).
+// PER-MOVEMENT WEIGHT FLOOR (CHANGES-2026-12-17, Phase 1).
+//
+// Three notes in the log retire a weight outright — "45s and 50s only from now
+// on" (DB Bench, 9/13), "need to hit at least 150 on the seated rows and lat
+// pulldowns from now on" (10/10) — and the `down` chip could still offer one.
+//
+// A floor constrains what the app OFFERS, never what the owner can LOG. It is
+// read on the way down only; manual entry of a lighter set is untouched, and a
+// deliberate light day is a real thing (see `lightDay`).
+//
+// Deliberately NOT encoded: 5/3 "no 45s available for DB Row" and 8/16 "45s
+// not available" for Goblet Squat. Those are rack availability on one day,
+// which `substituted` already handles — the opposite of a retirement.
+function floorFor(mov) {
+  const f = mov && mov.floor;
+  return typeof f === "number" && f > 0 ? f : null;
+}
+
+// True when the floor still leaves somewhere to go. Used to drop the `down`
+// chip entirely rather than render one that does nothing — the same no-op the
+// ceiling rules exist to prevent at the other end of the rack.
+function canStepDownFrom(mov, value) {
+  if (!(value > 0)) return true;
+  return stepWeight(mov, value, -1) < value;
+}
+
 function stepWeight(mov, value, n) {
+  // The floor clamp is applied here, in the one place every downward offer
+  // goes through: the `down` chip, the established weight in a ramp, the light
+  // day's step, and the ladder's bottom rung.
+  if (n < 0) {
+    const floor = floorFor(mov);
+    if (floor !== null) {
+      const stepped = stepWeight({ ...mov, floor: undefined }, value, n);
+      // Never clamp UPWARD. A value already under the floor means either a
+      // configuration error or a weight the owner logged by hand, and raising
+      // it here would silently overrule both.
+      return Math.max(stepped, Math.min(floor, value));
+    }
+  }
   if (mov.steps) {
     const steps = mov.steps;
     let idx = steps.indexOf(value);
@@ -2928,6 +2976,15 @@ function ChipPicker({ mov, history, chipChoice, suggested, onChipTap }) {
         hold,
         up: stepWeight(mov, hold, 1),
       };
+  // At a weight floor there is no `down` to offer, so the chip is DROPPED
+  // rather than rendered as a no-op (CHANGES-2026-12-17, Phase 1) — the row
+  // becomes two chips. A ladder's bottom rung is the same case one level
+  // down: its `down` steps off the ladder to `weightBelow`, which a floor can
+  // block too.
+  const canDown = ladder
+    ? ladder.canStepDown || ladder.weightBelow < ladder.weight
+    : canStepDownFrom(mov, hold);
+  const choices = canDown ? ["down", "hold", "up"] : ["hold", "up"];
   return (
     /*#__PURE__*/ <div>
       <div
@@ -2936,7 +2993,7 @@ function ChipPicker({ mov, history, chipChoice, suggested, onChipTap }) {
           gap: 8,
         }}
       >
-        {["down", "hold", "up"].map((choice) => (
+        {choices.map((choice) => (
           /*#__PURE__*/ <button
             key={choice}
             onClick={() => onChipTap(choice)}
@@ -2965,7 +3022,7 @@ function ChipPicker({ mov, history, chipChoice, suggested, onChipTap }) {
           marginTop: 4,
         }}
       >
-        {["down", "hold", "up"].map((choice) => (
+        {choices.map((choice) => (
           /*#__PURE__*/ <div
             key={choice}
             style={{
@@ -3994,6 +4051,16 @@ function SupersetRow({
   // exercises, which is meaningless for a machine/cable movement.
   const isFreeWeightPair = !!movA.steps && !!movB.steps;
   const sharedHold = deriveCurrentWeight(history, movA);
+  // A floor on either member blocks the shared step down — the whole point of
+  // the shared row is that both movements take the same literal weight. No
+  // floored movement sits in an adjacent dumbbell pair today, so this is
+  // latent; it is here so the shared row cannot become the one place a
+  // retired weight is still offered.
+  const sharedCanDown =
+    canStepDownFrom(movA, sharedHold) && canStepDownFrom(movB, sharedHold);
+  const sharedChoices = sharedCanDown
+    ? ["down", "hold", "up"]
+    : ["hold", "up"];
   // ...but only linked BY DEFAULT when the two movements actually train at
   // comparable loads (Oct 12 2026 notes review).
   //
@@ -4240,7 +4307,7 @@ function SupersetRow({
                   gap: 8,
                 }}
               >
-                {["down", "hold", "up"].map((choice) => (
+                {sharedChoices.map((choice) => (
                   /*#__PURE__*/ <button
                     key={choice}
                     onClick={() => handleSharedChipTap(choice)}
@@ -4273,7 +4340,7 @@ function SupersetRow({
                   marginTop: 4,
                 }}
               >
-                {["down", "hold", "up"].map((choice) => (
+                {sharedChoices.map((choice) => (
                   /*#__PURE__*/ <div
                     key={choice}
                     style={{

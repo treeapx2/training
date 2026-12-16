@@ -95,14 +95,15 @@ directions.
 | `scripts/test-rep-ladder.js` | jsdom behavioral check for the rep ladder at a ceiling (see **Target picker** → "Rep ladder at a ceiling"). Validation bar check #27; also `npm run test:rep-ladder`. |
 | `scripts/test-progress-report.js` | jsdom behavioral check for the Progress-tab report (see **Progress report**). Validation bar check #28; also `npm run test:progress-report`. |
 | `scripts/fixtures/report-reference-2026-12-13.json` | The expected output of every report derivation, computed against the 125 sessions dated on or before Dec 13 2026. Check #28 filters the live log to that cutoff and compares — so a new session adds data *after* the cutoff and cannot invalidate the fixture. |
+| `scripts/test-weight-floor.js` | jsdom behavioral check for the per-movement weight floor (see **Target picker** → "Weight floor"). Validation bar check #29; also `npm run test:weight-floor`. |
 | `scripts/decompile.js` | **Historical/documentation only.** The one-time script that reconstructed `src/app.jsx` from the previously shipped, hand-patched `index.html`. Not runnable against current devDependencies — it needs the Babel 7.x line plus `babel-plugin-transform-react-createelement-to-jsx` (unmaintained, relies on legacy `t.jSXIdentifier`-style `@babel/types` builders that Babel 8 removed), both of which were removed once the decompile was done and committed. See the comment in the file for how to temporarily reinstall them if this is ever needed again. |
 | `scripts/normalize-for-diff.js` | Parses a compiled app script and re-emits it through `@babel/generator` with fixed formatting, so two semantically-identical scripts (differing only in quote style, escaping, etc.) diff to nothing. Used to prove the JSX reconstruction and the Babel 7→8 upgrade changed no behavior; reusable for future refactors that touch `src/app.jsx`. |
 | `index.html` | **Build output.** Don't hand-edit — regenerate via `npm run build`. Still the file that gets committed and deployed (see Deploy, below); there is no separate `dist/`. |
 
-## Validation bar — every change must pass all twenty-eight
+## Validation bar — every change must pass all twenty-nine
 
 Two tiers, both scripted as `npm test` (`scripts/test.js`) — **one command
-runs everything**, checks 1-28:
+runs everything**, checks 1-29:
 
 **Artifact tier (1-5):** is `index.html` a well-formed, non-stale build of
 `src/app.jsx`.
@@ -149,7 +150,7 @@ fresh clone). Together they mean source and artifact can't diverge in a
 commit made through normal `git commit`, and check #5 catches it in `npm
 test` regardless.
 
-**Behavior tier (6-28):** does the app actually do the right thing at
+**Behavior tier (6-29):** does the app actually do the right thing at
 runtime, not just have valid syntax. Each check is a standalone jsdom
 script (also runnable alone, e.g. `npm run test:sync-last`,
 `npm run test:target-picker`) that `scripts/test.js` invokes as a
@@ -281,6 +282,16 @@ subprocess:
   resets and a deload is ignored; and the card rendering rep-target chips and
   persisting `ladderStage` (stage 0 included — it is falsy) plus `ceiling`.
   See **Target picker** → "Rep ladder at a ceiling".
+- **#29** `scripts/test-weight-floor.js` — the three authored floors and the
+  invariant that **no other movement has one** (two notes use similar language
+  but are rack availability, which `substituted` handles); a `down` chip that
+  lands on the floor rather than past it; the chip **dropped entirely** at the
+  floor rather than rendered as a no-op; a `down` star withheld with it, with
+  a negative control proving the same history still suggests `down` without
+  the floor; ramp generation clamped; a floor never clamping upward and never
+  touching an upward step; a floor above the real baseline failing loudly as a
+  configuration error; and a 95 lb set logging unaltered under a 150 lb floor.
+  See **Target picker** → "Weight floor".
 - **#28** `scripts/test-progress-report.js` — the report is DERIVED, not
   transcribed: all 24 movement rows, the three equipment medians, all ten
   months of PR counts and 9 of 11 placement rows reproduce the reference
@@ -1307,6 +1318,52 @@ same change: the three guards composed in order, previously written out in
 both `useMovementPicker` and `movementOutlook` and about to be written a
 third time here. Same reasoning that retired the rival engine inside
 `getMovementPR`.
+
+### Weight floor
+
+A per-movement `floor` (CHANGES-2026-12-17, Phase 1). Three notes in the log
+retire a weight outright and the `down` chip could still offer one:
+
+| Movement | Floor | Note |
+|---|---|---|
+| DB Bench Press | 45 lb/hand | 9/13: *"45s and 50s only from now on"* |
+| Seated Row | 150 lb | 10/10: *"need to hit at least 150 on the seated rows and lat pulldowns from now on"* |
+| Lat Pulldown | 150 lb | same note |
+
+Before this, Seated Row and Lat Pulldown both derived 165 and offered **135**
+on the `down` chip — two steps under a weight the owner had said never to go
+below again.
+
+- **A floor constrains what the app OFFERS, never what the owner can LOG.**
+  Manual entry of a lighter set is untouched and raises no warning; a
+  deliberate light day is a real thing (see "Light day"). Check #29 logs a 95
+  lb set under the 150 lb floor and asserts it is neither rewritten nor
+  warned about.
+- **The clamp lives in `stepWeight`, for downward steps only** — the one
+  place every downward offer goes through, so the `down` chip, the
+  established weight in a ramp, the light day's step and the ladder's bottom
+  rung are all covered by one rule rather than four.
+- **At the floor the `down` chip is not rendered at all**, rather than
+  rendered as a no-op. Same rule `applyCeilingDowngrade` enforces at the top
+  of the rack, and the same mistake the ladder's stage-0 chip made first time
+  round. The row becomes two chips. `applyFloorDowngrade` demotes a computed
+  `down` to `hold` in that case, so the star can never point at a chip that
+  is not on screen.
+- **A floor never clamps UPWARD.** A value already under the floor means
+  either a configuration error or a weight the owner logged by hand, and
+  raising it would overrule both — so `stepWeight` returns
+  `Math.max(stepped, Math.min(floor, value))`. A floor above a movement's
+  derived baseline is reported as a configuration error by check #29's
+  tripwire rather than silently raising the baseline.
+- **At the floor a ramp runs every set at the floor**, since there is no
+  established step beneath it. Degenerate but correct, and the mirror of the
+  ladder's "every set at the ceiling" at the other end.
+
+**Two notes that look like floors and are not**: 5/3 *"no 45s available for
+DB Row"* and 8/16 *"45s not available"* for Goblet Squat. Those are rack
+availability on one day, which `substituted` already handles — the opposite
+of a retirement. Check #29 names both and asserts neither gained a floor, and
+that **no** movement outside the authored three carries one.
 
 ### Unavailable weight fallback
 
