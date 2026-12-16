@@ -429,9 +429,156 @@ async function checkOneQualifyingSetIsNotAnUp() {
   window.close();
 }
 
+// THE BASELINE NEEDS EVERY SET AT THE TOP WEIGHT, NOT THE FIRST
+// (CHANGES-2026-12-17, Phase 2). The counterpart of
+// checkOneQualifyingSetIsNotAnUp above: Dec 15 tightened `up` to require the
+// target rep count on every top-weight set, but left deriveCurrentWeight
+// reading the first set alone -- so the baseline could sit at a weight the
+// suggestion engine would refuse to advance TO.
+async function checkBaselineNeedsEveryTopSet() {
+  const { window } = await mount();
+
+  // Two sessions HELD at 120, then one session that touches 135 on its first
+  // top-weight set and loses it. Under the old rule the 135 session qualified
+  // off that one set and the baseline read 135 — a weight never completed.
+  //
+  // The fixture needs the lower held weight in the window: with every session
+  // at 135, nothing qualifies and `baselineFrom` falls back to the most recent
+  // top weight, which is 135 either way. That fallback is deliberate (see
+  // CLAUDE.md, "Current working weight") and this rule does not touch it, so a
+  // fixture without a held weight underneath proves nothing.
+  const brittle = [
+    session("Aug 4, 2026", 120, 10, 7, 4, { reps: 10, rpe: 7 }),
+    session("Aug 11, 2026", 120, 10, 7, 4, { reps: 10, rpe: 7 }),
+    session("Aug 17, 2026", 135, 10, 7, 4, { reps: 5, rpe: 9 }),
+  ];
+  const sums = window.movementSessionSummaries(brittle, "Chest Press", 10);
+  if (sums[0].topWeight !== 135) {
+    throw new Error(`expected the 135 session first in the window, got ${sums[0].topWeight}`);
+  }
+  if (!sums[0].hitFloor) {
+    throw new Error("hitFloor must still read the first set — no `down` scoring may move");
+  }
+  if (sums[0].hitFloorAllSets) {
+    throw new Error("a session losing the top weight after set one must not establish it");
+  }
+  const base = window.deriveCurrentWeight(brittle, { name: "Chest Press", reps: 10, increment: 15 });
+  if (base !== 120) {
+    throw new Error(
+      `expected the baseline to fall back to the held 120, got ${base}` +
+        (base === 135 ? " — 135 was never completed for a session" : ""),
+    );
+  }
+
+  // NEGATIVE CONTROL: the same weight held across every top-weight set must
+  // still establish it. Without this the assertion above proves nothing —
+  // it would pass on a rule that simply never establishes anything.
+  const held = [
+    session("Aug 4, 2026", 135, 10, 7, 4, { reps: 10, rpe: 7 }),
+    session("Aug 11, 2026", 135, 10, 7, 4, { reps: 10, rpe: 7 }),
+  ];
+  const heldBase = window.deriveCurrentWeight(held, { name: "Chest Press", reps: 10, increment: 15 });
+  if (heldBase !== 135) {
+    throw new Error(`a weight held across every top-weight set must establish it, got ${heldBase}`);
+  }
+  console.log(
+    `PASS: a top weight lost after set one derives the held ${base}, while one held across every set still derives 135`,
+  );
+  window.close();
+}
+
+// The same rule against the COMMITTED LOG, as an invariant rather than a list
+// of today's numbers — a real-log assertion about a derived weight goes stale
+// the moment the owner trains (see CLAUDE.md, check #18's history). The
+// invariant: a derived baseline is either a weight some session actually held
+// across every top-weight set, or the most recent top weight when nothing in
+// the window qualified at all.
+async function checkBaselineInvariantAgainstTheLog() {
+  const { window } = await mount();
+  const log = JSON.parse(fs.readFileSync(path.join(repoRoot, "sessions.json"), "utf8"));
+  const src = fs.readFileSync(path.join(repoRoot, "src", "app.jsx"), "utf8");
+  const steps = /const DUMBBELL_STEPS = \[([^\]]+)\]/.exec(src)[1]
+    .split(",")
+    .map((n) => Number(n.trim()));
+  const movs = [];
+  const re = /\{ name: "([^"]+)",([\s\S]*?)\},?\n/g;
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    const body = m[2];
+    if (!/target:/.test(body)) continue;
+    const mov = { name: m[1] };
+    const get = (r) => {
+      const hit = r.exec(body);
+      return hit ? Number(hit[1]) : undefined;
+    };
+    const inc = get(/increment: (\d+(?:\.\d+)?)/);
+    if (inc !== undefined) mov.increment = inc;
+    if (/steps: DUMBBELL_STEPS/.test(body)) mov.steps = steps;
+    const reps = get(/reps: (\d+)/);
+    if (reps !== undefined) mov.reps = reps;
+    const cur = /current: "([^"]*)"/.exec(body);
+    if (cur) mov.current = cur[1];
+    movs.push(mov);
+  }
+  if (movs.length < 25) throw new Error(`only parsed ${movs.length} movements`);
+  if (movs.some((x) => x.reps === undefined)) {
+    throw new Error("a movement parsed with no reps target — the probe would score everything alike");
+  }
+
+  // A baseline is legitimate two ways, and only two: it is a weight some
+  // session HELD across every top-weight set, or it is a documented
+  // no-qualifier fallback — the most recent top weight in its own window.
+  // There are TWO windows, solo and superset, scored separately so a superset
+  // round can raise a baseline but never lower it (see CLAUDE.md, "Current
+  // working weight"), so the fallback can come from the newest SOLO session
+  // rather than the newest session overall.
+  //
+  // Shoulder Press (DB) is exactly that case and is why this is spelled out:
+  // its only solo session is May 15 at 70x10,10,5,5 — reached and lost — and
+  // its only other session is a 20 lb superset round in October. 70 is the
+  // solo fallback. Phase 2 did not create that (the old rule reached 70 by a
+  // different route) and does not fix it; the movement is already flagged as
+  // sitting above the rack ceiling.
+  let establishedCount = 0;
+  let fallbackCount = 0;
+  movs.forEach((mov) => {
+    const base = window.deriveCurrentWeight(log, mov);
+    const sums = window.movementSessionSummaries(log, mov.name, mov.reps);
+    if (!sums.length) return;
+    if (sums.some((s) => s.hitFloorAllSets && s.topWeight === base)) {
+      establishedCount++;
+      return;
+    }
+    const newestSolo = sums.find((s) => !s.inSuperset);
+    const newestPaired = sums.find((s) => s.inSuperset);
+    const fallbacks = [newestSolo, newestPaired]
+      .filter(Boolean)
+      .map((s) => s.topWeight);
+    if (fallbacks.includes(base)) {
+      fallbackCount++;
+      return;
+    }
+    throw new Error(
+      `${mov.name} derives ${base}, which no session held across every top-weight ` +
+        `set and which is not either window's most recent top weight (${fallbacks.join(", ")})`,
+    );
+  });
+  if (establishedCount < 10) {
+    throw new Error(
+      `only ${establishedCount} baselines come from a fully-held session — the rule is filtering too hard`,
+    );
+  }
+  console.log(
+    `PASS: all ${establishedCount + fallbackCount} derived baselines are held weights (${establishedCount}) or the no-qualifier fallback (${fallbackCount})`,
+  );
+  window.close();
+}
+
 async function main() {
   await checkChestPressFixtureYieldsHoldNotDown();
   await checkOneQualifyingSetIsNotAnUp();
+  await checkBaselineNeedsEveryTopSet();
+  await checkBaselineInvariantAgainstTheLog();
   await checkConfiguredRepsAreReachable();
   await checkFreshJumpInConsolidationRangeYieldsHold();
   await checkSameShortfallWithoutAJumpYieldsDown();

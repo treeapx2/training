@@ -2035,6 +2035,21 @@ function movementSessionSummaries(history, movName, targetReps) {
       // Phase 3: EVERY set at the top weight, not just the first.
       hitTarget: allTopSetsHitTarget,
       hitFloor: topReps >= floorReps,
+      // THE BASELINE NEEDS EVERY SET, NOT THE FIRST (CHANGES-2026-12-17,
+      // Phase 2). Dec 15's Phase 3 tightened `up` to require the target rep
+      // count on every working set at the top weight, but left derivation
+      // reading the first set alone — so the two disagreed, and the baseline
+      // could sit at a weight the suggestion engine would refuse to advance
+      // to. Shoulder Press derived 90 off 12/10's 90x8,8,6,6 and Rope
+      // Pushdown 52.5 off 12/6's 52.5x8,8,4: in both the first set carried a
+      // weight the rest of the session could not.
+      //
+      // `hitFloor` is deliberately untouched, so NO `down` scoring moves —
+      // a second set falling off is still fatigue, not failure (the Chest
+      // Press Aug 11 fixture).
+      hitFloorAllSets: topSets.every(
+        (st) => (parseInt(st.reps, 10) || 0) >= floorReps,
+      ),
       topSetCount: topSets.length,
       topRpe,
       totalSets: mov.sets.length,
@@ -2100,7 +2115,9 @@ function movementSessionSummaries(history, movName, targetReps) {
 // rather than the window's heaviest failed attempt.
 function baselineFrom(window) {
   if (!window.length) return null;
-  const qualifying = window.filter((s) => s.hitFloor);
+  // hitFloorAllSets, not hitFloor: establishing a working weight takes the
+  // whole session at that weight, not its opening set.
+  const qualifying = window.filter((s) => s.hitFloorAllSets);
   if (!qualifying.length) return window[0].topWeight;
   return Math.max(...qualifying.map((s) => s.topWeight));
 }
@@ -2119,7 +2136,9 @@ function deriveCurrentWeight(history, mov) {
   // Superset rounds contribute only their best QUALIFYING weight, and never
   // the "nothing qualified" fallback — they may raise the baseline, never set
   // it downward.
-  const ssQualifying = superset.filter((s) => s.hitFloor).map((s) => s.topWeight);
+  const ssQualifying = superset
+    .filter((s) => s.hitFloorAllSets)
+    .map((s) => s.topWeight);
   const ssBest = ssQualifying.length ? Math.max(...ssQualifying) : null;
   if (soloBase == null && ssBest == null) return all[0].topWeight;
   if (soloBase == null) return ssBest;
