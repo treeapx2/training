@@ -92,14 +92,15 @@ directions.
 | `scripts/test-light-day.js` | jsdom behavioral check for the one-tap light day (see **Target picker** → "Light day"). Validation bar check #24; also `npm run test:light-day`. |
 | `scripts/test-movement-swap.js` | jsdom behavioral check for one-tap movement substitution (see **Skip** → "Swap before skip"). Validation bar check #25; also `npm run test:movement-swap`. |
 | `scripts/test-session-chrome.js` | jsdom behavioral check for the Session-tab chrome (see **Session screen chrome**). Validation bar check #26; also `npm run test:session-chrome`. |
+| `scripts/test-rep-ladder.js` | jsdom behavioral check for the rep ladder at a ceiling (see **Target picker** → "Rep ladder at a ceiling"). Validation bar check #27; also `npm run test:rep-ladder`. |
 | `scripts/decompile.js` | **Historical/documentation only.** The one-time script that reconstructed `src/app.jsx` from the previously shipped, hand-patched `index.html`. Not runnable against current devDependencies — it needs the Babel 7.x line plus `babel-plugin-transform-react-createelement-to-jsx` (unmaintained, relies on legacy `t.jSXIdentifier`-style `@babel/types` builders that Babel 8 removed), both of which were removed once the decompile was done and committed. See the comment in the file for how to temporarily reinstall them if this is ever needed again. |
 | `scripts/normalize-for-diff.js` | Parses a compiled app script and re-emits it through `@babel/generator` with fixed formatting, so two semantically-identical scripts (differing only in quote style, escaping, etc.) diff to nothing. Used to prove the JSX reconstruction and the Babel 7→8 upgrade changed no behavior; reusable for future refactors that touch `src/app.jsx`. |
 | `index.html` | **Build output.** Don't hand-edit — regenerate via `npm run build`. Still the file that gets committed and deployed (see Deploy, below); there is no separate `dist/`. |
 
-## Validation bar — every change must pass all twenty-six
+## Validation bar — every change must pass all twenty-seven
 
 Two tiers, both scripted as `npm test` (`scripts/test.js`) — **one command
-runs everything**, checks 1-26:
+runs everything**, checks 1-27:
 
 **Artifact tier (1-5):** is `index.html` a well-formed, non-stale build of
 `src/app.jsx`.
@@ -146,7 +147,7 @@ fresh clone). Together they mean source and artifact can't diverge in a
 commit made through normal `git commit`, and check #5 catches it in `npm
 test` regardless.
 
-**Behavior tier (6-26):** does the app actually do the right thing at
+**Behavior tier (6-27):** does the app actually do the right thing at
 runtime, not just have valid syntax. Each check is a standalone jsdom
 script (also runnable alone, e.g. `npm run test:sync-last`,
 `npm run test:target-picker`) that `scripts/test.js` invokes as a
@@ -180,6 +181,9 @@ subprocess:
   patterns (5/4/3/2 sets), the invariant that a ramp never contains a third
   distinct weight, the authored per-movement set counts and declared movement
   order, and in-session set addition, see **Target picker** → "Ramp shape".
+  The `[E, T, T, T]` case moved to Skull Crusher on Dec 15 2026: once RDL and
+  Leg Curl were capped at 3 sets, Legs had no 4-set movement outside its
+  superset, and a pair runs every set at target by design.
 - **#13** `scripts/test-superset-phase3.js` — a free-weight pair's shared
   weight (and link/unlink weights), a far-apart pair NOT starting shared and
   the `stepDistance` gate behind that, a mixed pair never sharing weight,
@@ -196,7 +200,10 @@ subprocess:
 - **#17** `scripts/test-suggestion-rep-range.js` — the rep-range-aware
   `suggestChip` rules, the positional first-two-positions guard, and
   `substituted` movements ignored for the baseline weight, see **Target
-  picker** → "Suggestion rules".
+  picker** → "Suggestion rules". Also, since Dec 15 2026: one qualifying
+  top-weight set does NOT earn an `up`, with a negative control (every
+  top-weight set at target still must), and a configured rep target must be
+  reachable at the movement's own working weight.
 - **#18** `scripts/test-superset-progression.js` — superset rounds raising the
   baseline but never lowering it (the Hammer Curl fixture deriving 25 not 15,
   the Calf Raise fixture deriving 45 not 40), the best qualifying session in a
@@ -260,6 +267,18 @@ subprocess:
   as progress against the authored set counts, a staleness hint beside (not
   inside) each start button, and no "1 sessions" anywhere. See **Session
   screen chrome**.
+- **#27** `scripts/test-rep-ladder.js` — the four-stage table and the tempo
+  surviving the wrap back to 4×8; who is enrolled, as an INVARIANT rather than
+  a frozen roster (every enrolled movement has no heavier step or meets both
+  practical-ceiling conditions; every excluded one has load available; Lateral
+  Raise is checked via the reason it is excluded, not by freezing 15); no chip
+  being a no-op, and the bottom rung offering a lighter weight; a ladder ramp
+  running every set at the ceiling with no established set and overriding the
+  authored `sets`, including in the set tile; the seed reading reps only, off
+  the second-best set; two clean sessions advancing a stage while a short one
+  resets and a deload is ignored; and the card rendering rep-target chips and
+  persisting `ladderStage` (stage 0 included — it is falsy) plus `ceiling`.
+  See **Target picker** → "Rep ladder at a ceiling".
 
 Negative-tested the same way as the artifact tier: deliberately
 reintroducing the old Leg Press `workSets` bug (a stale ancestor of what's
@@ -445,6 +464,26 @@ built for it**. Both say so in their own `target` prose. Worth remembering
 that the next rack step for either is 20, a 33% jump — the rack simply has no
 rung there.
 
+**A configured rep target the movement never reaches is a silent dead end**
+(Dec 15 2026, Phase 2). Reverse Fly was authored `reps: 12` and had logged
+exactly 10 on every set at 15 lb since September — 28 consecutive sets at RPE
+6-7, never once short of its own pace — but 10 against a 12-rep target scored
+as a miss every session, so it could never hit the floor, never qualify for
+`up`, and sat on `hold` indefinitely. It never failed; it just never
+qualified. Same failure mode as the September Calf Raise rep-target fix.
+`reps: 12 → 10`; it now derives 15 and suggests `up`.
+
+The audit of all 18 configured targets against the last five sessions is in
+the Phase 2 commit message. Two more are **flat and probably wrong** —
+Shoulder Press (1/16 sets reach the configured 10; 15 of 16 are exactly 8) and
+Lateral Raise (1/16 at the configured 12, mostly 10s, and its own prose
+already reads "15×10, stable since March") — and three are **decaying rather
+than flat**, where the weight is the limiter and lowering the rep target would
+rubber-stamp a failing load: Skull Crusher, Cable Curl, Hammer Curl. All five
+were reported, not rewritten; rep targets are a programming decision (see
+**Scope boundary**). Shoulder Press in particular can't be settled until its
+*weight* is (75 vs the Dec 10 attempt at 90).
+
 ### Session records
 
 ```js
@@ -454,7 +493,7 @@ rung there.
   movements: [ { name, sets: [ { set, weight, reps, rpe, note } ], note, order,
                  targetWeight, chipChoice: "down"|"hold"|"up", suggested: "down"|"hold"|"up",
                  supersetId, skipped, skipReason, substituted, deload,
-                 swappedFor } ] }
+                 swappedFor, ladderStage, ceiling, workedWeight } ] }
 ```
 
 `date` is a **display-formatted string**, not ISO. Parsing uses `new Date(str)`.
@@ -473,7 +512,12 @@ marks a movement where the "unavailable" action was used (see **Target
 picker** → "Unavailable weight fallback") — a lighter session forced by
 rack availability, distinguishable from a deliberate deload, and excluded
 from `deriveCurrentWeight`/`suggestChip`'s history so it never lowers the
-baseline. All are `undefined` (omitted, not
+baseline. `ladderStage`/`ceiling` record a movement run under the rep ladder
+(see **Target picker** → "Rep ladder at a ceiling") — note stage 0 is a real
+stage and falsy, so `finish()` tests it for null rather than truthiness;
+`workedWeight` records the heaviest weight actually logged **only when it
+differs from the chip that was tapped** (see **Target picker** → "The weight
+actually lifted"). All are `undefined` (omitted, not
 empty-string/false) when not applicable, consistent with how `cardio`
 itself is omitted rather than written as an all-empty object.
 
@@ -725,7 +769,7 @@ movement with no authored count falls back to `DEFAULT_SET_COUNT` (5).
 
 | Session | Set counts | Total |
 |---|---|---|
-| Legs | Leg Press 5, RDL 4, Leg Extension 5, Leg Curl 4, Goblet Squat 4, Calf Raise 4 | 26 |
+| Legs | Leg Press 5, RDL 3, Leg Extension 5, Leg Curl 3, Goblet Squat 4, Calf Raise 4 | 24 |
 | Push | DB Bench Press 5, Pec Fly 4, Skull Crusher 4, Rope Pushdown 4, Shoulder Press 4, Lateral Raise 4 | 25 |
 | Pull | Seated Row 5, Lat Pulldown 4, DB Row 4, Reverse Fly 4, Cable Curl 4, Hammer Curl 4 | 25 |
 
@@ -867,7 +911,30 @@ into the array first and `up` comes back as 50 — *lower* than hold. Decided
 from `stepWeight` rather than a declared ceiling, so it tracks whatever
 `DUMBBELL_STEPS` holds. `down` stays reachable.
 
-`hitTarget` (exact target reps) is kept alongside `hitFloor` since `up` stays
+**An `up` needs more than the first set** (Dec 15 2026, Phase 3). Scoring a
+session on its FIRST set at the top weight is right for avoiding a `down` — a
+second set falling off is fatigue, not evidence the weight failed, which is
+exactly what the Chest Press Aug 11 fixture protects. It is the wrong bar for
+suggesting an increase. Over Nov 15 – Dec 13, **six of the seven `up` stars
+came from a session where only the first top-weight set reached 10 reps**, and
+both `up` chips the owner took went on to fail at RPE 9 and come back down the
+next session: Skull Crusher (*"25 is too heavy"*) and Rope Pushdown
+(`52.5×8,8,4`).
+
+So `hitTarget` — which gates every path to `up` and nothing else — requires
+the target rep count on **every** working set at the top weight. `hitFloor`
+still reads the first set alone, so no `down` scoring moved.
+
+Replayed across the whole log, recomputing each recorded suggestion from the
+history that preceded it: of 68 `up` stars the engine withheld **11 before
+this change and 31 after**. Of the 20 newly withheld the owner had already
+declined 16 — and took 4, which are exactly the ones that went wrong (Oct 15
+Cable Curl, Nov 22 Skull Crusher, Nov 27 and Dec 6 Rope Pushdown). Worth
+stating plainly: it changed **no current suggestion**, because the probe,
+rejection-memory and positional guards were already catching today's cases.
+It earns its keep prospectively.
+
+`hitTarget` is kept alongside `hitFloor` since `up` stays
 strict — hitting the floor is enough to avoid `down`, but not enough to
 suggest increasing. `movementSessionSummaries` skips any session where the
 movement is marked `substituted` (see "Unavailable weight fallback", below) —
@@ -949,6 +1016,109 @@ two** positions are now explicitly never downgraded (CHANGES.md Aug 19
 small `total` (a 2-3 movement session), "first two" and "last two"
 otherwise overlap and the very first movement could get wrongly
 downgraded.
+
+### Rep ladder at a ceiling
+
+`applyCeilingDowngrade` already refuses an `up` chip at the top of the rack,
+but **"no increase offered" is not a progression** — DB Row logged
+`50×8,8,8,8` for four sessions running with nothing at all to aim at, and
+Goblet Squat and DB Bench Press sit the same way at 50.
+
+> *"machines are the vehicle for load; free weights at a ceiling are the
+> vehicle for reps"* — owner, Dec 15 2026. The 50 lb rack is permanent.
+
+So **at a ceiling the three chips stop being weights and become rep targets**.
+Same `ChipPicker`, same star, same confirm-on-change, same persistence — only
+the axis changes. There is deliberately no second control.
+
+| Stage | Prescription |
+|---|---|
+| 1 | 4 × 8 |
+| 2 | 4 × 10 |
+| 3 | 5 × 10 |
+| 4 | 5 × 10, 3-second eccentric |
+
+`ladderFor(history, mov)` is the single read every ceiling-aware site goes
+through, returning `null` for a movement with load still available so every
+caller can treat "no ladder" as "behave exactly as before". It drives
+`ChipPicker` (which calls it itself rather than taking a prop, so all three
+call sites stay untouched), `buildRamp`, `movementOutlook` and
+`plannedSetCountFor`.
+
+- **`stage` is an ever-increasing integer, not an index.** Stage 4 cycles back
+  to the 4×8 shape *retaining the tempo*, so the slower eccentric is a
+  property of how far the movement has come rather than of the slot it
+  occupies — `ladderStageShape(n)` keeps `tempo` true for every `n >= 3`.
+- **Two kinds of ceiling, recorded as `ceiling: "rack" | "practical"`** so the
+  reason is visible rather than mysterious. `rack` is the existing
+  `stepWeight` test (no heavier step exists), decided from `stepWeight` rather
+  than a declared number so it tracks whatever `DUMBBELL_STEPS` holds.
+  `practical` needs **both** work-order conditions — the next step up attempted
+  and short of the rep floor twice, **and** the current weight holding target
+  reps for at least two sessions — so one bad day at the next weight up cannot
+  retire a movement's load progression. It reuses the existing `probeWeight`
+  signal rather than adding a parallel one.
+- **Enrolled today: DB Bench Press, Goblet Squat, DB Row**, all at the rack
+  ceiling. **Lateral Raise stays on weight chips** — seven rack steps left, and
+  enrolling it would cost progression that is still cheaply available. Reverse
+  Fly does *not* qualify as a practical ceiling: it has reached for 20 exactly
+  once (Aug 15, `20×10,10,6`) and *made* the floor.
+- **The seed reads REPS ONLY.** Scoring pre-ladder history against a stage's
+  set count is unfair in both directions: DB Row is a superset member so its
+  ramp already puts four sets at 50, while DB Bench Press's never can (two of
+  its five sets sit at 45). It runs `50×10×3`, so seeding it at 4×8 would be
+  the app telling the owner to do less than they already do. The seed enters
+  at the **first** stage carrying the rep count it reaches, off the
+  **second-best** set so one strong opener doesn't seed a stage — so reaching
+  10 enters at 4×10, never at the 5×10 above it.
+- **Advancement is derived, not stored.** `ladderStageFor` walks the sessions
+  that actually ran under the ladder (`ladderStage != null` on the record) and
+  advances after `LADDER_CLEAN_SESSIONS` (2) clean ones. The recorded
+  `ladderStage` is written for audit the way `suggested`/`chipChoice` are, and
+  is deliberately **not** trusted as the running state — so a device on an
+  older build, or a record written before this phase, can't strand a movement
+  at a stale stage. A `deload` or `substituted` session is ignored.
+  *Interpretation, flagged in the code*: a non-clean session **resets** the
+  two-session count rather than banking it. Tell the owner if a running tally
+  was meant.
+- **The bottom rung offers a weight, not a duplicate label.** Stage 0 has
+  nothing shorter than 4×8 below it, so a naive `down` chip would render the
+  same label as `hold` and do nothing — exactly the no-op star
+  `applyCeilingDowngrade` exists to prevent, and DB Row sits on stage 0 today.
+  `down` there offers one rack step below the ceiling, and taking it **leaves
+  the ladder for the session** (`ladderAt` returns null once the target weight
+  isn't the ceiling weight, so the movement rebuilds its normal ramp).
+- **The ladder overrides the authored `sets`**, and `plannedSetCountFor` exists
+  so the Session tab's "x/y total sets" tile agrees with the rows on screen —
+  DB Bench Press is authored at 5 and its stage prescribes 4.
+- A ladder ramp has **no established-weight set**: every set is at the ceiling,
+  because there is no step below it to establish and the stage's whole meaning
+  is the rep prescription.
+
+### The weight actually lifted
+
+`workedWeight` records the heaviest weight actually logged **only when it
+differs from the chip that was tapped** (Dec 15 2026, Phase 3).
+
+From the Nov 15 – Dec 13 review: 7 of 51 "accepted" suggestions were never
+lifted at their target, so real chip acceptance was 65% against the 75% the
+records implied. Rope Pushdown on Nov 27 is the shape of it — the 52.5 chip
+was tapped and 47.5 was worked. `targetWeight` recorded the decision and the
+sets recorded the session, but nothing recorded the gap, so the suggestion
+engine could not be evaluated honestly.
+
+It is the **heaviest** logged set that decides divergence, not the modal one.
+A two-weight ramp logs more sets at the established weight than at the target
+on a 4-set movement, so a modal reading called an ordinary complete session a
+divergence. The question is whether the planned weight was reached at all.
+
+`buildHandoff` gained a CHIP ACCEPTANCE section printing both figures, and
+saying outright that divergence is only recorded from Dec 15 2026 on — so the
+zero does not read as a clean bill of health.
+
+**Not wired into `recentlyRejectedUp`, and that is the owner's call.** An `up`
+tapped and then not lifted is an override in substance, but the field is inert
+on all 126 existing records, so it would change nothing today.
 
 ### Light day
 
@@ -1809,7 +1979,7 @@ also `npm run test:chart-windowing`).
 | Key | Purpose |
 |---|---|
 | `at_workout_stable` | device-local history cache, merged with `sessions.json` on load — see Sync layer |
-| `at_session_draft` | in-progress session autosave, incl. `cardio` (with its skip), the session `timer`, and per-movement `targetWeight`/`chipChoice`/`suggested`/`supersetId`/`skipped`/`skipReason`/`substituted`/`deload`/`swappedFor` |
+| `at_session_draft` | in-progress session autosave, incl. `cardio` (with its skip), the session `timer`, and per-movement `targetWeight`/`chipChoice`/`suggested`/`supersetId`/`skipped`/`skipReason`/`substituted`/`deload`/`swappedFor`/`ladderStage`/`ceiling` |
 | `at_sync_cfg_v1` | sync config incl. PAT |
 | `at_sync_last` | last-sync tracking — see **Sync layer** ("Last-sync display") |
 | `at_custom_movements_v1` | movements the owner defined in-app — see **Movement library** |
@@ -2287,6 +2457,30 @@ Pec Fly, which confirms it was never one movement.
   `origin` that whole time. `git push` is in the **deny** permission tier, so
   the owner has to run it; a session that ends with commits unpushed has not
   shipped anything.
+- **Open after the Dec 15 2026 work order**, all the owner's call:
+  - **Shoulder Press: 75 or 90?** Dec 10 took the `up` chip and ran
+    `90×8,8,6,6 @ 6,7,8,8`, decaying inside the session, and there has been no
+    push session since. The engine derives **90** off that first set, so the
+    hold chip reads 90 while the authored `current` stays 75 per the work
+    order. Next push session settles it. Its rep target (8 logged vs 10
+    configured) can't be settled until the weight is.
+  - **Two baselines now sit at a weight the owner has abandoned**, both the
+    same shape — the baseline rose off the FIRST set of a session that then
+    fell apart. Rope Pushdown derives 52.5 off Dec 6's `52.5×8,8,4` and has
+    been tapped twice and worked neither time; Shoulder Press derives 90 as
+    above. Phase 3 fixed this for `up` but `deriveCurrentWeight` still reads
+    `hitFloor` on the first set alone. Fixing it is a progression-engine
+    change with wide blast radius and was not in the work order.
+  - **Should `recentlyRejectedUp` read `workedWeight`?** An `up` tapped and
+    then not lifted is an override in substance. Inert on all existing
+    records, so it would change nothing today.
+  - **The ladder's "two clean sessions"** is implemented as *consecutive* — a
+    non-clean session resets the count. Flagged in the code; say if a running
+    tally was meant.
+  - **Lateral Raise's `reps: 12`** is reached in 1 of its last 16 sets. Its
+    own prose says `15×10` is the stable reality. Not changed, since a
+    supplementary movement plateauing is expected and the owner may want the
+    12 as an aspiration rather than a target.
 - **Carried to the training project, not actioned here** (see **Scope
   boundary**) — the Oct 12 notes review surfaced these and they are the
   owner's call:
@@ -2362,6 +2556,42 @@ Pec Fly, which confirms it was never one movement.
 64. **Session screen chrome** — collapsed rest protocol, progress-style stat
     tiles, staleness hints on the start buttons, and `plural()`. Check #26.
     See **Session screen chrome**.
+
+65. **Rep targets instead of weight chips at a ceiling.** Ceiling detection
+    refused an `up` but left the movement nowhere to go — DB Row logged
+    `50×8,8,8,8` four sessions running. At a ceiling the chips become a rep
+    ladder (4×8 → 4×10 → 5×10 → 5×10 with a 3s eccentric, then round again
+    keeping the tempo), through the same picker and persistence. Enrolled: DB
+    Bench Press, Goblet Squat, DB Row. Check #27. See **Target picker** →
+    "Rep ladder at a ceiling".
+66. **Reverse Fly's rep target was unreachable** — `reps: 12` against 28
+    consecutive sets of exactly 10, so it could never qualify for anything.
+    Fixed to 10; the other mismatches were reported rather than rewritten, and
+    split into "flat, so the config is wrong" versus "decaying, so the weight
+    is". See **Authored content** → the rep-target note.
+67. **An `up` needs every working set at the top weight**, not just the first.
+    Six of seven `up` stars in the review window came off a single qualifying
+    set, and both the owner took failed at RPE 9. Replayed over the log it
+    withholds 31 of 68 historical `up`s against 11 before — including all four
+    the owner took and regretted — while changing no current call. See
+    **Target picker** → "Suggestion rules".
+68. **`workedWeight` records what was actually lifted** when it differs from
+    the chip tapped; real acceptance was 65%, not the recorded 75%. Surfaced
+    in a CHIP ACCEPTANCE section in the handoff. Deliberately NOT wired into
+    `recentlyRejectedUp` — see **Target picker** → "The weight actually
+    lifted".
+69. **Schedule flags, the posterior cap, and the Dec 13 corrections.** New
+    SCHEDULE and LEGS vs HOCKEY flags, DUMBBELL CEILING and PLACEMENT
+    rewritten, and the SUPERSETS flag corrected — it still said "one per
+    session, always in the final slots", false since Dec 6. RDL 20 → 25 and
+    Leg Curl both capped at 3 sets under the posterior rule (legs 26 → 24);
+    Calf Raise 45 → 50 off the Dec 13 `50×15×3`.
+70. **Docs caught up for the Dec 15 2026 work order** (items 65-69) — new
+    "Rep ladder at a ceiling" and "The weight actually lifted" sections, the
+    `up` rule and rep-target audit folded into "Suggestion rules" and
+    **Authored content**, `Session records` and the `at_session_draft` row
+    updated for `ladderStage`/`ceiling`/`workedWeight`, the set-count table
+    (legs 24), and the `Validation bar` check list/counts (26 → 27).
 
 Add new items here as they come up.
 
