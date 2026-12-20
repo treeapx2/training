@@ -175,7 +175,7 @@ async function checkMixedPairNeverSharesWeight() {
   const { window, errors } = await mount();
   click(window, byText(window, "button", "Push"));
   await sleep(window, 40);
-  click(window, clickableWithText(window, "SUPERSET · Shoulder Press + Lateral Raiseunlink"));
+  click(window, clickableWithText(window, "SUPERSET · Lateral Raise + Shoulder Pressunlink"));
   await sleep(window, 40);
 
   const rootText = window.document.getElementById("root").textContent;

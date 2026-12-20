@@ -177,7 +177,14 @@ function checkWhoIsEnrolled(window, history) {
       // Both work-order conditions must hold, or a single bad day at the next
       // weight up would retire a movement's load progression.
       const nextUp = window.stepWeight(mov, hold, 1);
-      const sums = window.movementSessionSummaries(history, name, mov.reps);
+      // Free weights only, and only the recent window (Dec 20 2026 weekly
+      // review) -- see checkPracticalCeilingIsRecentAndFreeWeight.
+      if (!Array.isArray(mov.steps)) {
+        throw new Error(`${name} is a machine/cable movement enrolled as a PRACTICAL ceiling`);
+      }
+      const sums = window
+        .movementSessionSummaries(history, name, mov.reps)
+        .slice(0, window.eval("PRACTICAL_CEILING_WINDOW"));
       const failedNext = sums.filter(
         (s) => s.probeWeight === nextUp || (s.topWeight === nextUp && !s.hitFloor),
       ).length;
@@ -532,6 +539,62 @@ async function checkStageZeroSurvivesTheRecord() {
   window.close();
 }
 
+// The practical ceiling reads only recent evidence, and only on free weights
+// (Dec 20 2026 weekly review). It used to count across the whole log, which
+// enrolled Shoulder Press -- a 15 lb-increment machine -- on a 4x8 ladder on
+// Dec 16 off five failed 90 lb sessions from May and June. The owner's rule
+// is "machines are the vehicle for load; free weights at a ceiling are the
+// vehicle for reps".
+function checkPracticalCeilingIsRecentAndFreeWeight(window, history) {
+  const sp = window.movementDefFor("Shoulder Press");
+  if (window.ladderFor(history, sp)) {
+    throw new Error("Shoulder Press (a machine) must not be on a rep ladder");
+  }
+  const W = window.eval("PRACTICAL_CEILING_WINDOW");
+  let day = 1;
+  const sess = (name, weight, reps) => ({
+    id: day,
+    type: "push",
+    label: "Push",
+    date: `Mar ${day++}, 2026`,
+    movements: [{
+      name,
+      order: 0,
+      sets: [1, 2, 3].map((n) => ({ set: n, weight: String(weight), reps: String(reps), rpe: "7" })),
+    }],
+  });
+  // Oldest first in the array; the engine sorts by date.
+  const reachPattern = (name, hold, next) => {
+    day = 1;
+    return [sess(name, next, 6), sess(name, hold, 10), sess(name, next, 6), sess(name, hold, 10)];
+  };
+
+  // Positive control: two failed reaches and two held sessions, all recent,
+  // on a dumbbell movement -> practical. Without this, the two negative cases
+  // below could pass because the fixture never qualifies at all.
+  const lr = window.movementDefFor("Lateral Raise");
+  const recent = reachPattern("Lateral Raise", 15, 20);
+  if (window.ceilingKindFor(recent, lr) !== "practical") {
+    throw new Error("a recent 20x6 / 15x10 / 20x6 / 15x10 pattern on Lateral Raise should be a practical ceiling");
+  }
+
+  // The same reaches pushed out of the window by newer sessions -> not.
+  const aged = reachPattern("Lateral Raise", 15, 20);
+  for (let i = 0; i < W; i++) aged.push(sess("Lateral Raise", 15, 10));
+  if (window.ceilingKindFor(aged, lr) !== null) {
+    throw new Error(`failed reaches older than the last ${W} sessions must not retire load progression`);
+  }
+
+  // The identical recent pattern on a machine -> never practical.
+  const machine = reachPattern("Shoulder Press", 75, 90);
+  if (window.ceilingKindFor(machine, sp) !== null) {
+    throw new Error("a machine must never be classed as a practical ceiling");
+  }
+  console.log(
+    `PASS: a practical ceiling needs recent evidence (last ${W} sessions) on a free weight -- Shoulder Press is off the ladder`,
+  );
+}
+
 async function main() {
   const { window } = await mount();
   const stored = JSON.parse(window.localStorage.getItem("at_workout_stable") || "{}");
@@ -539,6 +602,7 @@ async function main() {
   if (history.length < 20) throw new Error("expected the committed log to be loaded");
   checkTheStageTable(window);
   checkWhoIsEnrolled(window, history);
+  checkPracticalCeilingIsRecentAndFreeWeight(window, history);
   checkLateralRaiseKeepsWeightChips(window, history);
   checkNoChipIsANoOp(window, history);
   checkSteppingOffTheBottomLeavesTheLadder(window, history);

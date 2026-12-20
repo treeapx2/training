@@ -289,6 +289,21 @@ async function checkDurationPersistsOnTheRecordAndInHistory() {
   if (entry.cardioMin !== 14) throw new Error(`expected cardioMin 14, got ${entry.cardioMin}`);
   console.log("PASS: finish() persists the total and the lifting/cardio split — clock for lifting, entry for cardio");
 
+  // The record names the build that wrote it (Dec 20 2026 weekly review), so
+  // a review can tell "feature unused" from "feature not on the phone yet".
+  // It must be the sha scripts/build.js stamped into this index.html.
+  const stamped = window.eval("BUILD_INFO").sha;
+  if (!/^[0-9a-f]{7,}$/.test(stamped)) {
+    throw new Error(`expected index.html to carry a built sha, got ${stamped}`);
+  }
+  if (entry.build !== stamped) {
+    throw new Error(`expected the record's build to be ${stamped}, got ${entry.build}`);
+  }
+  if (window.buildShaForRecord.toString().includes("__BUILD_SHA__")) {
+    throw new Error("the placeholder guard was rewritten by the build's literal replace");
+  }
+  console.log("PASS: finish() stamps the record with the build that wrote it");
+
   // The runaway-clock case: a session left in the cardio phase for two days
   // must still record the entered cardio minutes, not the elapsed time. This
   // is the Sep 13 record, which went out with cardioMin: 3151.

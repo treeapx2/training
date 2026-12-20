@@ -170,7 +170,10 @@ subprocess:
   on Pull),
   per-movement chips, link/unlink, and a pair carrying a group chip, a
   position range and reorder arrows that move both members as one block
-  without splitting the card, see **Supersets**.
+  without splitting the card, plus the in-pair swap (Lateral Raise leading
+  the shoulder pair by default, the swap flipping it in place, reversibly,
+  reaching the record as `order`, withdrawn once a set is logged), see
+  **Supersets**.
 - **#9** `scripts/test-skip.js` — skip/un-skip, persistence, coach
   summary/handoff, see **Skip**. Its fixtures are Lat Pulldown and Seated Row
   because a movement inside a pre-seeded pair has no skip button of its own;
@@ -236,8 +239,9 @@ subprocess:
   running timer counting the time the app was away, and
   `durationMin`/`liftingMin`/`cardioMin` reaching the record, history and
   the handoff, plus `sessionTimingFor` recording no figure at all past the
-  180-minute bound while keeping entered cardio minutes, see **Session
-  timer**.
+  180-minute bound while keeping entered cardio minutes, and the record
+  carrying the `build` sha stamped into `index.html`, see **Session
+  timer** and **Session records**.
 - **#21** `scripts/test-chart-windowing.js` — per-movement charts plotting
   every point at any density inside a horizontally scrollable container, the
   fixed y-axis, no per-point value labels, and the cardio trend's table still
@@ -274,7 +278,10 @@ subprocess:
 - **#27** `scripts/test-rep-ladder.js` — the four-stage table and the tempo
   surviving the wrap back to 4×8; who is enrolled, as an INVARIANT rather than
   a frozen roster (every enrolled movement has no heavier step or meets both
-  practical-ceiling conditions; every excluded one has load available; Lateral
+  practical-ceiling conditions inside `PRACTICAL_CEILING_WINDOW`, on a free
+  weight; a recent reach pattern qualifies as a positive control, the same
+  pattern aged out of the window does not, and a machine never does —
+  Shoulder Press is asserted off the ladder; every excluded one has load available; Lateral
   Raise is checked via the reason it is excluded, not by freezing 15); no chip
   being a no-op, and the bottom rung offering a lighter weight; a ladder ramp
   running every set at the ceiling with no established set and overriding the
@@ -398,7 +405,7 @@ BLOCK = {
 
   | | Order |
   |---|---|
-  | Push | DB Bench Press · Skull Crusher · Pec Fly · Rope Pushdown · Shoulder Press ⇄ Lateral Raise |
+  | Push | DB Bench Press · Skull Crusher · Pec Fly · Rope Pushdown · Lateral Raise ⇄ Shoulder Press |
   | Pull | Seated Row · Lat Pulldown · Cable Curl ⇄ Hammer Curl · DB Row ⇄ Reverse Fly |
   | Legs | Leg Press · **RDL** · Leg Extension · Leg Curl · Goblet Squat ⇄ Calf Raise |
 
@@ -546,6 +553,7 @@ were reported, not rewritten; rep targets are a programming decision (see
 { id, type: "legs"|"push"|"pull", label, date: "Mon D, YYYY", note,
   cardio: { machine, duration, level, rpe, skipped, skipReason }|undefined,  // see Cardio finisher fields; older records may carry a retired `effort` string instead of `rpe`
   durationMin, liftingMin, cardioMin,   // session timer; absent on records logged before Sep 8 2026
+  build,                                // short sha of the build that wrote it; absent before Dec 20 2026
   movements: [ { name, sets: [ { set, weight, reps, rpe, note } ], note, order,
                  targetWeight, chipChoice: "down"|"hold"|"up", suggested: "down"|"hold"|"up",
                  supersetId, skipped, skipReason, substituted, deload,
@@ -1114,6 +1122,16 @@ call sites stay untouched), `buildRamp`, `movementOutlook` and
   reps for at least two sessions — so one bad day at the next weight up cannot
   retire a movement's load progression. It reuses the existing `probeWeight`
   signal rather than adding a parallel one.
+
+  **Only recent sessions, and only free weights** (Dec 20 2026 weekly
+  review). Both counts read the last `PRACTICAL_CEILING_WINDOW` (6) eligible
+  sessions, and a movement without a `steps` array never qualifies. The test
+  used to read the whole log, which put **Shoulder Press** — a 15 lb machine
+  — on a 4×8 ladder on Dec 16 off five failed 90 lb sessions from May and
+  June, two of which sat beside June/July sessions that ran 90×10. Same flaw
+  as the retired all-time heuristic in `getMovementPR`. And a machine always
+  has a heavier plate: *"machines are the vehicle for load; free weights at a
+  ceiling are the vehicle for reps"* (owner, Dec 15 2026).
 - **Enrolled today: DB Bench Press, Goblet Squat, DB Row**, all at the rack
   ceiling. **Lateral Raise stays on weight chips** — seven rack steps left, and
   enrolling it would cost progression that is still cheaply available. Reverse
@@ -1467,8 +1485,9 @@ a `supersetId` string shared by two adjacent movements in
 `sessionMovements`. The flat list and `order` semantics are unchanged; the
 two paired movements each still keep their own sets/weight/chips/note.
 
-**Pre-seeded pairs** (`SUPERSET_PAIRS` near `BLOCK`): four pairs — Shoulder
-Press+Lateral Raise (Push), Cable Curl+Hammer Curl **and** DB Row+Reverse Fly
+**Pre-seeded pairs** (`SUPERSET_PAIRS` near `BLOCK`): four pairs — Lateral
+Raise+Shoulder Press (Push; raises lead, see "Swapping inside a pair"), Cable
+Curl+Hammer Curl **and** DB Row+Reverse Fly
 (Pull), Goblet Squat+Calf Raise (Legs). **Pull carries two**, as of Dec 6
 2026, and a pair is no longer always last.
 
@@ -1563,6 +1582,22 @@ as a range (`#5–6`) and arrows driving `movePairUp`/`movePairDown`. Those lift
 the neighbouring movement *over* the pair rather than performing two swaps, so
 the two members are never transiently split and the combined card survives the
 move. The group chip shows both groups when they differ.
+
+**Swapping inside a pair** (Dec 20 2026, owner-directed). *"raises have always
+gone first in the shoulder superset, I just havent been able to swap them in
+the app."* The arrows move a pair only as a whole and `SUPERSET_PAIRS` fixed
+the press first, so every push record logged that pair in the reverse of the
+order it was run — and queue position is data here. Two changes:
+
+- `SUPERSET_PAIRS` and the declared Push list now put **Lateral Raise first**.
+- A **⇅** button in any pair's header (`swapPairOrder`) swaps the two members
+  in place. The combined card is keyed on the members' order, so a swap
+  remounts both pickers, which seed from the movement the way a draft resume
+  does; it is therefore **offered only before either member has a logged
+  set**, the same gating the light day and the movement swap use.
+
+Records written before Dec 20 2026 still show Shoulder Press ahead of Lateral
+Raise; they are not rewritten.
 
 **Skip is still not offered on a pair** — unchanged from the original scope
 note below, and still an open design question: skipping one half of a pair and
@@ -2925,6 +2960,16 @@ Pec Fly, which confirms it was never one movement.
     sets on Oct 25 and Dec 13, and the engine had already stopped starring
     `up` by itself) and the four-month-old hockey status. See **Personal
     content**.
+
+76. **Dec 20 2026 weekly review, app items** (`reviews/2026-12-20.md`).
+    Lateral Raise leads the shoulder pair and any pair's members can swap in
+    place (check #8; see **Supersets** → "Swapping inside a pair"). The
+    practical ceiling reads only the last six sessions and only free weights,
+    which takes Shoulder Press off the ladder (check #27; see **Rep ladder at
+    a ceiling**). Every finished record carries `build`, the sha of the build
+    that wrote it (check #20). The review's programming items — cardio
+    finisher length, a posterior weight cap, legs superset 3 vs 4 rounds —
+    are the owner's call and were not built.
 
 Add new items here as they come up.
 

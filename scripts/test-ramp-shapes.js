@@ -177,7 +177,7 @@ async function checkTheFourTabulatedPatterns() {
 // that Leg Curl gets uncomfortable by the third set regardless of load.
 const EXPECTED_SETS = {
   legs: [["Leg Press", 5], ["RDL", 3], ["Leg Extension", 5], ["Leg Curl", 3], ["Goblet Squat", 4], ["Calf Raise", 4]],
-  push: [["DB Bench Press", 5], ["Skull Crusher", 4], ["Pec Fly", 4], ["Rope Pushdown", 4], ["Shoulder Press", 4], ["Lateral Raise", 4]],
+  push: [["DB Bench Press", 5], ["Skull Crusher", 4], ["Pec Fly", 4], ["Rope Pushdown", 4], ["Lateral Raise", 4], ["Shoulder Press", 4]],
   pull: [["Seated Row", 5], ["Lat Pulldown", 4], ["Cable Curl", 4], ["Hammer Curl", 4], ["DB Row", 4], ["Reverse Fly", 4]],
 };
 

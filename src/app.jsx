@@ -4,6 +4,14 @@ const { useState, useEffect, useRef, useMemo } = React;
 // see build.js) so a stale cached build is identifiable on the device
 // instead of silently running fixed-but-not-yet-deployed code.
 const BUILD_INFO = { sha: "__BUILD_SHA__", builtAt: "__BUILD_TIME__" };
+// The short sha a finished record carries as `build`, or undefined when the
+// build script never replaced the placeholder. Compared against a string
+// built at runtime so the build step's literal replace cannot rewrite it.
+function buildShaForRecord() {
+  const sha = BUILD_INFO.sha;
+  if (!sha || sha === "__BUILD" + "_SHA__" || sha === "unknown") return undefined;
+  return sha;
+}
 function formatBuildStamp() {
   const d = new Date(BUILD_INFO.builtAt);
   const when = isNaN(d.getTime())
@@ -57,8 +65,8 @@ const BLOCK = {
         { name: "Skull Crusher", current: "25 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "Alternating 20 and 25: 25×8 @ RPE 7 (11/22, 12/1), 20×10 @ RPE 6 (11/16, 11/27). The 11/22 note reads \"25 is too heavy\" — 25 is there for 8, not yet for 10. Runs second, ahead of Pec Fly and the pushdowns, because it drops every time it follows them (9/8)." },
         { name: "Pec Fly", current: "165 lb", increment: 15, reps: 10, sets: 4, target: "165×10 @ RPE 6-7 confirmed (11/22, 11/27). An increase was offered at 165 and declined twice (11/27, then 12/1 at RPE 8-9), so it is suppressed until the chip is taken or the weight moves." },
         { name: "Rope Pushdown", current: "47.5 lb", increment: 5, reps: 10, sets: 4, target: "Worked at 47.5 — 12/10 ran 47.5×10×4 @ RPE 7-8, the cleanest session in weeks. The engine derives 52.5 off 12/6's FIRST set at that weight (52.5×8 @8, 8 @8, then 4 @9), so the hold chip reads 52.5 while the session reads 47.5. 52.5 has now been tapped twice (11/27, 12/10) and worked neither time — the divergence the 12/15 work order asked to start recording." },
-        { name: "Shoulder Press", current: "75 lb", increment: 15, reps: 10, sets: 4, target: "HOLD 75 — 75×8 @ RPE 6-7 across 11/22, 11/27, 12/1 and 12/6. 12/10 took the chip to 90 and ran 90×8,8,6,6 @ RPE 6,7,8,8: reps decayed and RPE hit 8, so that was a failed probe, not a new baseline. REP TARGET HELD AT 10 (owner, 12/16): correcting it to 8 would drop the rep floor to 6, which makes that 90×8,8,6,6 session qualify as established and puts 90 on the hold chip beside this prose. The 8-vs-10 correction lands once the next push session settles 75 vs 90. Build to 10 across all sets at 75, then 90." },
-        { name: "Lateral Raise", current: "15 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "15 — 15×10×4 @ RPE 6-7 (11/27, 12/6). Rep target corrected from 12 to 10, which is what was blocking an increase. TEST 20 once a qualifying session registers. Leads the superset." }
+        { name: "Lateral Raise", current: "15 lb/hand", steps: DUMBBELL_STEPS, reps: 10, sets: 4, target: "15 — 15×10×4 @ RPE 6-7 (11/27, 12/6). Rep target corrected from 12 to 10, which is what was blocking an increase. TEST 20 once a qualifying session registers. Leads the superset." },
+        { name: "Shoulder Press", current: "75 lb", increment: 15, reps: 10, sets: 4, target: "HOLD 75 — 75×8 @ RPE 6-7 across 11/22, 11/27, 12/1 and 12/6. 12/10 took the chip to 90 and ran 90×8,8,6,6 @ RPE 6,7,8,8: reps decayed and RPE hit 8, so that was a failed probe, not a new baseline. REP TARGET HELD AT 10 (owner, 12/16): correcting it to 8 would drop the rep floor to 6, which makes that 90×8,8,6,6 session qualify as established and puts 90 on the hold chip beside this prose. The 8-vs-10 correction lands once the next push session settles 75 vs 90. Build to 10 across all sets at 75, then 90." }
       ]
     },
     pull: {
@@ -708,8 +716,12 @@ function buildOrderedMovements(type, groupOrder, blockMovements) {
 // were taking anyway. They are deliberately NOT weight-matched -- three rack
 // steps apart, so `stepDistance` keeps shared weight off by default (see
 // "Supersets" -> shared weight).
+// Lateral Raise leads the shoulder pair (owner, Dec 20 2026: raises "have
+// always gone first ... I just havent been able to swap them in the app").
+// Every push record before this logged the pair in the reverse of the order
+// it was actually run.
 const SUPERSET_PAIRS = [
-  ["Shoulder Press", "Lateral Raise"],
+  ["Lateral Raise", "Shoulder Press"],
   ["Cable Curl", "Hammer Curl"],
   ["DB Row", "Reverse Fly"],
   ["Goblet Squat", "Calf Raise"],
@@ -2479,13 +2491,30 @@ function ladderStageShape(n) {
 // This deliberately reads the existing probe-set signal rather than adding a
 // parallel one: a failed reach for the next weight is exactly what
 // `probeWeight` already records.
+// How many of the most recent eligible sessions the practical-ceiling test
+// reads. Wide enough to hold two failed reaches and two held sessions
+// side by side, narrow enough that spring history cannot decide December.
+const PRACTICAL_CEILING_WINDOW = 6;
 function ceilingKindFor(history, mov) {
   if (!mov) return null;
   const hold = deriveCurrentWeight(history, mov);
   if (!(hold > 0)) return null;
   const nextUp = stepWeight(mov, hold, 1);
   if (nextUp <= hold) return "rack";
-  const sums = movementSessionSummaries(history, mov.name, mov.reps);
+  // Free weights only (Dec 20 2026 weekly review). "Machines are the vehicle
+  // for load; free weights at a ceiling are the vehicle for reps" -- owner,
+  // Dec 15 2026. A machine stack always has a heavier plate, so its answer to
+  // a stalled weight is a load decision, not a rep ladder.
+  if (!Array.isArray(mov.steps)) return null;
+  // And only recent evidence. This used to count across the WHOLE log, which
+  // is how Shoulder Press (a machine) went onto a 4x8 ladder on Dec 16 2026:
+  // five of its six failed sessions at 90 were from May and June, and two
+  // June/July sessions had actually run 90x10. Same flaw as the retired
+  // all-time heuristic inside getMovementPR -- no window, no recency.
+  const sums = movementSessionSummaries(history, mov.name, mov.reps).slice(
+    0,
+    PRACTICAL_CEILING_WINDOW,
+  );
   let failedNext = 0;
   let heldTarget = 0;
   sums.forEach((s) => {
@@ -5357,6 +5386,25 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
     });
     bumpTick();
   };
+  // Swaps the two members of a pair in place (Dec 20 2026 weekly review).
+  // The owner has always run raises before the shoulder press but could not
+  // say so in the app -- the arrows move a pair only as a whole -- so every
+  // push record logged that pair backwards, and queue position is data here.
+  // Offered only before either member has a logged set: the combined card is
+  // keyed on the members' order, so a swap remounts both pickers, which seed
+  // from the movement exactly as a draft resume does. Before anything is
+  // logged there is nothing a remount could misplace.
+  const swapPairOrder = (idxA) => {
+    setSessionMovements((prev) => {
+      if (idxA < 0 || idxA + 1 > prev.length - 1) return prev;
+      const a = [...prev];
+      if (!a[idxA].supersetId || a[idxA].supersetId !== a[idxA + 1].supersetId)
+        return prev;
+      [a[idxA], a[idxA + 1]] = [a[idxA + 1], a[idxA]];
+      return a;
+    });
+    bumpTick();
+  };
   const movePairDown = (idxA) => {
     setSessionMovements((prev) => {
       if (idxA + 2 > prev.length - 1) return prev;
@@ -5625,6 +5673,12 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
       durationMin: timing.durationMin,
       liftingMin: timing.liftingMin,
       cardioMin: timing.cardioMin,
+      // Which build wrote this record (Dec 20 2026 weekly review). Without it
+      // a review cannot tell "the owner didn't use a feature" from "the phone
+      // didn't have it yet" -- the Dec 7 hand-made curl swap, the day after
+      // the swap button shipped, is the case that asked. Omitted when the
+      // placeholder was never replaced (an unbuilt source run).
+      build: buildShaForRecord(),
       movements,
     };
     const updated = [entry, ...history];
@@ -6536,6 +6590,9 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
               : `${g.movA._group || "Other"} / ${g.movB._group || "Other"}`;
           const pairFirst = g.idxA === 0;
           const pairLast = g.idxB === sessionMovements.length - 1;
+          const pairSwappable =
+            !(g.movA._loggedSets || []).length &&
+            !(g.movB._loggedSets || []).length;
           return (
             /*#__PURE__*/ <div
               key={g.movA.name + "+" + g.movB.name + "#" + pickerNonce}
@@ -6585,6 +6642,25 @@ function SessionScreen({ history, setHistory, syncLast, onSynced }) {
                 >
                   #{g.idxA + 1}–{g.idxB + 1}
                 </span>
+                {pairSwappable && (
+                  <button
+                    onClick={() => swapPairOrder(g.idxA)}
+                    aria-label={"swap order: " + g.movB.name + " first"}
+                    title={g.movB.name + " first"}
+                    data-pair-swap="1"
+                    style={{
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                      fontSize: 12,
+                      color: "#bbb",
+                      padding: "2px 4px",
+                      lineHeight: 1,
+                    }}
+                  >
+                    ⇅
+                  </button>
+                )}
                 <button
                   onClick={() => movePairUp(g.idxA)}
                   disabled={pairFirst}

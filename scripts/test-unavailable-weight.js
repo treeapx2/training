@@ -172,7 +172,7 @@ async function checkUnavailableWorksInsideASuperset() {
   const { window, errors } = await mount();
   click(window, byText(window, "button", "Push"));
   await sleep(window, 40);
-  const header = clickableWithText(window, "SUPERSET · Shoulder Press + Lateral Raiseunlink");
+  const header = clickableWithText(window, "SUPERSET · Lateral Raise + Shoulder Pressunlink");
   if (!header) throw new Error("Shoulder Press + Lateral Raise superset header not found");
   const card = header.parentElement;
   click(window, header);

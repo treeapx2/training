@@ -97,7 +97,7 @@ async function checkPreSeededPairsRenderForEveryType() {
   // not run under bicep fatigue. Position is therefore read from the
   // authored list, not assumed.
   const expected = {
-    Push: [["Shoulder Press", "Lateral Raise"]],
+    Push: [["Lateral Raise", "Shoulder Press"]],
     // Pull carries two since Dec 6 2026 — DB Row + Reverse Fly was being
     // hand-linked in 5 of the last 8 pull sessions, so it is pre-seeded now.
     Pull: [["Cable Curl", "Hammer Curl"], ["DB Row", "Reverse Fly"]],
@@ -164,7 +164,7 @@ async function checkChipsAndFinishPersistSupersetId() {
   click(window, byText(window, "button", "Push"));
   await sleep(window, 40);
 
-  const header = clickableWithText(window, "SUPERSET · Shoulder Press + Lateral Raiseunlink");
+  const header = clickableWithText(window, "SUPERSET · Lateral Raise + Shoulder Pressunlink");
   if (!header) throw new Error("Shoulder Press + Lateral Raise superset header not found");
   const card = header.parentElement;
   click(window, header);
@@ -212,7 +212,7 @@ async function checkUnlinkPreservesLoggedDataAndBreaksThePair() {
   const { window, errors } = await mount();
   click(window, byText(window, "button", "Push"));
   await sleep(window, 40);
-  const header = clickableWithText(window, "SUPERSET · Shoulder Press + Lateral Raiseunlink");
+  const header = clickableWithText(window, "SUPERSET · Lateral Raise + Shoulder Pressunlink");
   const card = header.parentElement;
   click(window, header);
   await sleep(window, 40);
@@ -221,6 +221,8 @@ async function checkUnlinkPreservesLoggedDataAndBreaksThePair() {
   starred.forEach((b) => click(window, b));
   await sleep(window, 40);
 
+  // Index 2 is the FIRST member's rpe -- Lateral Raise since Dec 20 2026,
+  // when raises moved to lead the shoulder pair.
   const rpeInputs = card.querySelectorAll('input[type="number"]');
   await logViaRpe(window, rpeInputs[2], "7");
 
@@ -229,14 +231,14 @@ async function checkUnlinkPreservesLoggedDataAndBreaksThePair() {
   click(window, unlinkBtns[0]);
   await sleep(window, 40);
 
-  if (clickableWithText(window, "SUPERSET · Shoulder Press + Lateral Raiseunlink")) {
+  if (clickableWithText(window, "SUPERSET · Lateral Raise + Shoulder Pressunlink")) {
     throw new Error("superset card should be gone after unlinking");
   }
 
-  await expandMovement(window, "Shoulder Press");
+  await expandMovement(window, "Lateral Raise");
   const rootText = window.document.getElementById("root").textContent;
   if (!rootText.includes("sets logged")) {
-    throw new Error("expected Shoulder Press's logged set to survive unlinking");
+    throw new Error("expected Lateral Raise's logged set to survive unlinking");
   }
 
   click(window, byText(window, "button", "finish session"));
@@ -245,10 +247,10 @@ async function checkUnlinkPreservesLoggedDataAndBreaksThePair() {
 
   const stored = JSON.parse(window.localStorage.getItem("at_workout_stable") || "{}");
   const entry = stored.history[0];
-  const shoulderPress = entry.movements.find((m) => m.name === "Shoulder Press");
-  if (!shoulderPress) throw new Error("Shoulder Press should still be in the finished record after unlinking");
-  if (shoulderPress.supersetId) throw new Error(`expected no supersetId after unlinking, got ${shoulderPress.supersetId}`);
-  if (shoulderPress.sets.length !== 1) throw new Error("expected the pre-unlink logged set to survive");
+  const firstMember = entry.movements.find((m) => m.name === "Lateral Raise");
+  if (!firstMember) throw new Error("Lateral Raise should still be in the finished record after unlinking");
+  if (firstMember.supersetId) throw new Error(`expected no supersetId after unlinking, got ${firstMember.supersetId}`);
+  if (firstMember.sets.length !== 1) throw new Error("expected the pre-unlink logged set to survive");
   console.log("PASS: unlinking breaks the pair, keeps logged data, and finish() records no supersetId");
   window.close();
 }
@@ -359,12 +361,83 @@ async function checkPairMovesAsOneBlock() {
   window.close();
 }
 
+// The two members of a pair can swap places (Dec 20 2026 weekly review). The
+// owner has always run raises before the shoulder press, but the arrows move
+// a pair only as a whole and SUPERSET_PAIRS fixed the press first, so every
+// push record logged that pair backwards. Lateral Raise now leads by default
+// (asserted in checkPreSeededPairsRenderForEveryType); this checks the swap
+// itself: it flips the card in place, is reversible, reaches the record as
+// `order`, and is withdrawn once a set is logged.
+async function checkPairSwapsInPlace() {
+  const { window, errors } = await mount();
+  click(window, byText(window, "button", "Push"));
+  await sleep(window, 80);
+  const label = (a, b) => `SUPERSET · ${a} + ${b}unlink`;
+  const swapBtn = () => window.document.querySelector("button[data-pair-swap]");
+  const range = () =>
+    Array.from(window.document.querySelectorAll("#root *"))
+      .filter((el) => el.children.length === 0)
+      .map((el) => (el.textContent || "").trim())
+      .find((t) => /^#\d+–\d+$/.test(t));
+
+  if (!clickableWithText(window, label("Lateral Raise", "Shoulder Press"))) {
+    throw new Error("the shoulder pair should open with Lateral Raise first");
+  }
+  if (!swapBtn()) throw new Error("an untouched pair must offer a swap control");
+  click(window, swapBtn());
+  await sleep(window, 60);
+  if (!clickableWithText(window, label("Shoulder Press", "Lateral Raise"))) {
+    throw new Error("swap did not put Shoulder Press first");
+  }
+  if (range() !== "#5–6") throw new Error(`swap must not move the pair, got ${range()}`);
+  click(window, swapBtn());
+  await sleep(window, 60);
+  if (!clickableWithText(window, label("Lateral Raise", "Shoulder Press"))) {
+    throw new Error("swapping twice should restore the original order");
+  }
+
+  // Swap once, then log a set on each and finish: the record carries the
+  // order the pair was actually run in.
+  click(window, swapBtn());
+  await sleep(window, 60);
+  const header = clickableWithText(window, label("Shoulder Press", "Lateral Raise"));
+  const card = header.parentElement;
+  click(window, header);
+  await sleep(window, 40);
+  Array.from(card.querySelectorAll("button"))
+    .filter((b) => b.textContent.includes("★"))
+    .forEach((b) => click(window, b));
+  await sleep(window, 40);
+  const rpe = card.querySelectorAll('input[type="number"]');
+  await logViaRpe(window, rpe[2], "7");
+  await sleep(window, 40);
+  if (swapBtn()) throw new Error("the swap must be withdrawn once a set is logged");
+  await logViaRpe(window, rpe[5], "7");
+
+  click(window, byText(window, "button", "finish session"));
+  await sleep(window, 80);
+  if (errors.length) throw new Error("runtime errors: " + errors.join(" | "));
+  const entry = JSON.parse(window.localStorage.getItem("at_workout_stable")).history[0];
+  const sp = entry.movements.find((m) => m.name === "Shoulder Press");
+  const lr = entry.movements.find((m) => m.name === "Lateral Raise");
+  if (!sp || !lr) throw new Error("both swapped members should reach the record");
+  if (!(sp.order < lr.order)) {
+    throw new Error(`record should show Shoulder Press first after the swap, got orders ${sp.order} / ${lr.order}`);
+  }
+  if (sp.supersetId == null || sp.supersetId !== lr.supersetId) {
+    throw new Error("the swap must not break the pairing");
+  }
+  console.log("PASS: a pair's members swap in place, reversibly, reach the record as `order`, and the swap is withdrawn once a set is logged");
+  window.close();
+}
+
 async function main() {
   await checkPreSeededPairsRenderForEveryType();
   await checkChipsAndFinishPersistSupersetId();
   await checkUnlinkPreservesLoggedDataAndBreaksThePair();
   await checkManualLinkOfNonSeededPair();
   await checkPairMovesAsOneBlock();
+  await checkPairSwapsInPlace();
   console.log("ALL PASS");
 }
 
